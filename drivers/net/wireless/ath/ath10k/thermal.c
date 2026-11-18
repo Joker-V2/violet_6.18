@@ -136,6 +136,17 @@ void ath10k_thermal_set_throttling(struct ath10k *ar)
 	if (!ar->wmi.ops->gen_pdev_set_quiet_mode)
 		return;
 
+	/*
+	 * WCN3990 firmware from WLAN.HL.3 on advertises thermal throttling
+	 * but crashes on the vdev_create that follows a quiet mode command,
+	 * taking the modem down with it.
+	 */
+	if (QCA_REV_WCN3990(ar)) {
+		ath10k_dbg(ar, ATH10K_DBG_BOOT,
+			   "skipping quiet mode on WCN3990\n");
+		return;
+	}
+
 	if (ar->state != ATH10K_STATE_ON)
 		return;
 
