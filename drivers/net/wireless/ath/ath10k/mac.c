@@ -3448,6 +3448,14 @@ static int ath10k_update_channel_list(struct ath10k *ar)
 			passive = channel->flags & IEEE80211_CHAN_NO_IR;
 			ch->passive = passive;
 
+			/*
+			 * WCN3990 firmware does not tune to 5 GHz non-DFS
+			 * channels on active scans, so it finds nothing
+			 * there; passive scans work.
+			 */
+			if (QCA_REV_WCN3990(ar) && band == NL80211_BAND_5GHZ)
+				ch->passive = true;
+
 			/* the firmware is ignoring the "radar" flag of the
 			 * channel and is scanning actively using Probe Requests
 			 * on "Radar detection"/DFS channels which are not
