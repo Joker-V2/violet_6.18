@@ -1074,5 +1074,7 @@
 	vdd-1.8-xo-supply = <&vreg_l1c_1p8>;
 	vdd-1.3-rfa-supply = <&vreg_l2c_1p3>;
 	vdd-3.3-ch0-supply = <&vreg_l10c_3p3>;
+	clocks = <&rpmhcc RPMH_RF_CLK2>, <&aoss_qmp>;
+	clock-names = "cxo_ref_clk_pin", "qdss";
 	status = "okay";
 };
