@@ -561,6 +561,24 @@
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2340>;
 	};
+
+	/* The touch part of the FT8719 TDDI on the Tianma panel */
+	touchscreen@38 {
+		compatible = "focaltech,ft8719";
+		reg = <0x38>;
+
+		interrupts-extended = <&tlmm 89 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 88 GPIO_ACTIVE_LOW>;
+
+		iovcc-supply = <&vreg_l13a_1p8>;
+
+		pinctrl-0 = <&ts_int_default &ts_reset_default>;
+		pinctrl-1 = <&ts_int_sleep &ts_reset_sleep>;
+		pinctrl-names = "default", "sleep";
+
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2340>;
+	};
 };
 
 &mdss_dsi0 {
