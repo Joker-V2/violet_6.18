@@ -14,6 +14,7 @@
 #include <linux/err.h>
 #include <linux/export.h>
 #include <linux/firmware/qcom/qcom_scm.h>
+#include <soc/qcom/qseecom_scm.h>
 #include <linux/firmware/qcom/qcom_tzmem.h>
 #include <linux/init.h>
 #include <linux/interconnect.h>
@@ -2266,6 +2267,37 @@ bool qcom_scm_is_available(void)
 	return !!smp_load_acquire(&__scm);
 }
 EXPORT_SYMBOL_GPL(qcom_scm_is_available);
+
+/**
+ * qcom_scm_qseecom_call() - Make an SCM call for the QSEECOM driver
+ * @cmd_id:	SMC function ID: owner in bits 29:24, service in bits 15:8 and
+ *		command in bits 7:0
+ * @desc:	arguments, their types, and room for the values returned
+ * @retry:	retry while TrustZone is busy; always done here
+ *
+ * Return: 0 on success, the remapped TrustZone error code otherwise.
+ */
+int qcom_scm_qseecom_call(u32 cmd_id, struct qseecom_scm_desc *desc, bool retry)
+{
+	struct qcom_scm_desc _desc = {
+		.svc = (cmd_id & 0xff00) >> 8,
+		.cmd = (cmd_id & 0xff),
+		.owner = (cmd_id & 0x3f000000) >> 24,
+		.arginfo = desc->arginfo,
+	};
+	struct qcom_scm_res res = {};
+	int ret;
+
+	if (!qcom_scm_is_available())
+		return -ENODEV;
+
+	memcpy(_desc.args, desc->args, sizeof(_desc.args));
+	ret = qcom_scm_call(__scm->dev, &_desc, &res);
+	memcpy(desc->ret, res.result, sizeof(desc->ret));
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_call);
 
 static int qcom_scm_fill_irq_fwspec_params(struct irq_fwspec *fwspec, u32 hwirq)
 {
