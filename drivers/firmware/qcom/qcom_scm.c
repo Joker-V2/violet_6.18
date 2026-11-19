@@ -1682,6 +1682,16 @@ int qcom_scm_shm_bridge_enable(struct device *scm_dev)
 }
 EXPORT_SYMBOL_GPL(qcom_scm_shm_bridge_enable);
 
+/* For the shared memory bridge driver of downstream kernels */
+int qcom_scm_enable_shm_bridge(void)
+{
+	if (!qcom_scm_is_available())
+		return -ENODEV;
+
+	return qcom_scm_shm_bridge_enable(__scm->dev);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_enable_shm_bridge);
+
 int qcom_scm_shm_bridge_create(u64 pfn_and_ns_perm_flags,
 			       u64 ipfn_and_s_perm_flags, u64 size_and_flags,
 			       u64 ns_vmids, u64 *handle)
