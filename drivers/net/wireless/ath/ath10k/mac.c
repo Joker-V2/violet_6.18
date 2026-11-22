@@ -1504,15 +1504,52 @@ static int ath10k_vdev_stop(struct ath10k_vif *arvif)
 	return ret;
 }
 
+/*
+ * WCN3990 firmware only starts a station vdev that already has its BSS
+ * peer: qcacld creates the BSS peer first and starts the vdev once the
+ * peer exists. Returns true if a peer was created here.
+ */
+static bool ath10k_mac_wcn3990_bss_peer_first(struct ath10k_vif *arvif)
+{
+	struct ath10k *ar = arvif->ar;
+	const u8 *bssid = arvif->vif->bss_conf.bssid;
+	bool exists;
+	int ret;
+
+	if (!QCA_REV_WCN3990(ar) || arvif->vdev_type != WMI_VDEV_TYPE_STA ||
+	    !bssid || is_zero_ether_addr(bssid))
+		return false;
+
+	spin_lock_bh(&ar->data_lock);
+	exists = ath10k_peer_find(ar, arvif->vdev_id, bssid);
+	spin_unlock_bh(&ar->data_lock);
+	if (exists)
+		return false;
+
+	ret = ath10k_peer_create(ar, arvif->vif, NULL, arvif->vdev_id, bssid,
+				 WMI_PEER_TYPE_DEFAULT);
+	if (ret) {
+		ath10k_warn(ar, "failed to create bss peer %pM before vdev %d start: %d\n",
+			    bssid, arvif->vdev_id, ret);
+		return false;
+	}
+
+	return true;
+}
+
 static int ath10k_vdev_start_restart(struct ath10k_vif *arvif,
 				     const struct cfg80211_chan_def *chandef,
 				     bool restart)
 {
 	struct ath10k *ar = arvif->ar;
 	struct wmi_vdev_start_request_arg arg = {};
+	bool bss_peer = false;
 	int ret = 0;
 
 	lockdep_assert_held(&ar->conf_mutex);
+
+	if (!restart)
+		bss_peer = ath10k_mac_wcn3990_bss_peer_first(arvif);
 
 	reinit_completion(&ar->vdev_setup_done);
 	reinit_completion(&ar->vdev_delete_done);
@@ -1544,6 +1581,14 @@ static int ath10k_vdev_start_restart(struct ath10k_vif *arvif,
 		arg.ssid_len = arvif->vif->cfg.ssid_len;
 	}
 
+	/* qcacld always gives the firmware the BSS beacon timing */
+	if (QCA_REV_WCN3990(ar) && arvif->vdev_type == WMI_VDEV_TYPE_STA) {
+		if (!arg.bcn_intval)
+			arg.bcn_intval = arvif->vif->bss_conf.beacon_int ?: 100;
+		if (!arg.dtim_period)
+			arg.dtim_period = 1;
+	}
+
 	ath10k_dbg(ar, ATH10K_DBG_MAC,
 		   "mac vdev %d start center_freq %d phymode %s\n",
 		   arg.vdev_id, arg.channel.freq,
@@ -1554,17 +1599,21 @@ static int ath10k_vdev_start_restart(struct ath10k_vif *arvif,
 	else
 		ret = ath10k_wmi_vdev_start(ar, &arg);
 
-	if (ret) {
+	if (!ret) {
+		ret = ath10k_vdev_setup_sync(ar);
+		if (ret)
+			ath10k_warn(ar,
+				    "failed to synchronize setup for vdev %i restart %d: %d\n",
+				    arg.vdev_id, restart, ret);
+	} else {
 		ath10k_warn(ar, "failed to start WMI vdev %i: %d\n",
 			    arg.vdev_id, ret);
-		return ret;
 	}
 
-	ret = ath10k_vdev_setup_sync(ar);
 	if (ret) {
-		ath10k_warn(ar,
-			    "failed to synchronize setup for vdev %i restart %d: %d\n",
-			    arg.vdev_id, restart, ret);
+		if (bss_peer)
+			ath10k_peer_delete(ar, arvif->vdev_id,
+					   arvif->vif->bss_conf.bssid);
 		return ret;
 	}
 
@@ -7576,8 +7625,18 @@ static int ath10k_sta_state(struct ieee80211_hw *hw,
 			}
 		}
 
-		ret = ath10k_peer_create(ar, vif, sta, arvif->vdev_id,
-					 sta->addr, peer_type);
+		/* The BSS peer may be there already from the vdev start */
+		spin_lock_bh(&ar->data_lock);
+		peer = ath10k_peer_find(ar, arvif->vdev_id, sta->addr);
+		if (peer) {
+			peer->vif = vif;
+			peer->sta = sta;
+		}
+		spin_unlock_bh(&ar->data_lock);
+
+		if (!peer)
+			ret = ath10k_peer_create(ar, vif, sta, arvif->vdev_id,
+						 sta->addr, peer_type);
 		if (ret) {
 			ath10k_warn(ar, "failed to add peer %pM for vdev %d when adding a new sta: %i\n",
 				    sta->addr, arvif->vdev_id, ret);
