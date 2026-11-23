@@ -5234,6 +5234,16 @@ int ath10k_mac_rfkill_enable_radio(struct ath10k *ar, bool enable)
 	return 0;
 }
 
+/*
+ * WCN3990 HL firmware takes a spoofed MAC in scans, as qcacld uses it,
+ * without announcing WMI_SERVICE_SPOOF_MAC_SUPPORT.
+ */
+static bool ath10k_mac_scan_random_mac(struct ath10k *ar)
+{
+	return test_bit(WMI_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi.svc_map) ||
+	       QCA_REV_WCN3990(ar);
+}
+
 static int ath10k_start(struct ieee80211_hw *hw)
 {
 	struct ath10k *ar = hw->priv;
@@ -5313,7 +5323,7 @@ static int ath10k_start(struct ieee80211_hw *hw)
 		goto err_core_stop;
 	}
 
-	if (test_bit(WMI_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi.svc_map)) {
+	if (ath10k_mac_scan_random_mac(ar)) {
 		ret = ath10k_wmi_scan_prob_req_oui(ar, ar->mac_addr);
 		if (ret) {
 			ath10k_err(ar, "failed to set prob req oui: %i\n", ret);
@@ -10376,7 +10386,7 @@ int ath10k_mac_register(struct ath10k *ar)
 		goto err_dfs_detector_exit;
 	}
 
-	if (test_bit(WMI_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi.svc_map)) {
+	if (ath10k_mac_scan_random_mac(ar)) {
 		ar->hw->wiphy->features |=
 			NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR;
 	}
