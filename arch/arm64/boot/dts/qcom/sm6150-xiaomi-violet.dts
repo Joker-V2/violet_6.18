@@ -1020,6 +1020,12 @@
 	vmmc-supply = <&vreg_l11c_2p95>;
 	vqmmc-supply = <&vreg_l12a_1p8>;
 
+	/*
+	 * Downstream drives the eMMC without I/O coherency; as coherent,
+	 * filesystem reads came back corrupted.
+	 */
+	/delete-property/ dma-coherent;
+
 	status = "okay";
 };
 
