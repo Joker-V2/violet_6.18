@@ -488,6 +488,14 @@
  * the driver looks it up by node name, so the panel nodes keep the names
  * the bootloader knows.
  */
+&apps_smmu {
+	/*
+	 * Downstream walks the page tables without I/O coherency; as
+	 * coherent, the SMMU read stale entries and faulted eMMC DMA.
+	 */
+	/delete-property/ dma-coherent;
+};
+
 &dsi_ft8719_tianma_video {
 	qcom,dsi-ctrl-num = <0>;
 	qcom,dsi-phy-num = <0>;
