@@ -10205,7 +10205,13 @@ int ath10k_mac_register(struct ath10k *ar)
 	ieee80211_hw_set(ar->hw, CONNECTION_MONITOR);
 	ieee80211_hw_set(ar->hw, SUPPORTS_PER_STA_GTK);
 	ieee80211_hw_set(ar->hw, WANT_MONITOR_VIF);
-	ieee80211_hw_set(ar->hw, CHANCTX_STA_CSA);
+	/*
+	 * WCN3990 firmware asserts in its STA power save monitor after the
+	 * in-place vdev restart of a channel switch; let mac80211 drop the
+	 * connection and reconnect on the new channel instead.
+	 */
+	if (!QCA_REV_WCN3990(ar))
+		ieee80211_hw_set(ar->hw, CHANCTX_STA_CSA);
 	ieee80211_hw_set(ar->hw, QUEUE_CONTROL);
 	ieee80211_hw_set(ar->hw, SUPPORTS_TX_FRAG);
 	ieee80211_hw_set(ar->hw, REPORTS_LOW_ACK);
