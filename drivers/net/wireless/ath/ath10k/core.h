@@ -1212,6 +1212,9 @@ struct ath10k {
 	struct work_struct tx_complete_work;
 
 	atomic_t pending_recovery;
+
+	/* WCN3990 firmware left running across a mac80211 stop */
+	bool fw_kept_on;
 	unsigned int recovery_count;
 	/* continuous recovery fail count */
 	atomic_t fail_cont_count;

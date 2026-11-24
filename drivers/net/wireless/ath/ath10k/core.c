@@ -2610,6 +2610,12 @@ static void ath10k_core_restart(struct work_struct *work)
 		ieee80211_restart_hw(ar->hw);
 		break;
 	case ATH10K_STATE_OFF:
+		/* Nothing will complete this recovery, so do not block the next. */
+		atomic_set(&ar->pending_recovery, 0);
+		if (ar->fw_kept_on) {
+			ath10k_mac_power_off_kept_fw(ar);
+			break;
+		}
 		/* this can happen if driver is being unloaded
 		 * or if the crash happens during FW probing
 		 */
@@ -3608,6 +3614,10 @@ void ath10k_core_unregister(struct ath10k *ar)
 	 * unhappy about callback failures.
 	 */
 	ath10k_mac_unregister(ar);
+
+	mutex_lock(&ar->conf_mutex);
+	ath10k_mac_power_off_kept_fw(ar);
+	mutex_unlock(&ar->conf_mutex);
 
 	ath10k_testmode_destroy(ar);
 

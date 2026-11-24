@@ -4856,7 +4856,7 @@ void ath10k_drain_tx(struct ath10k *ar)
 	cancel_work_sync(&ar->wmi_mgmt_tx_work);
 }
 
-void ath10k_halt(struct ath10k *ar)
+static void __ath10k_halt(struct ath10k *ar, bool power_down)
 {
 	struct ath10k_vif *arvif;
 
@@ -4876,13 +4876,43 @@ void ath10k_halt(struct ath10k *ar)
 	ath10k_scan_finish(ar);
 	ath10k_peer_cleanup_all(ar);
 	ath10k_stop_radar_confirmation(ar);
-	ath10k_core_stop(ar);
-	ath10k_hif_power_down(ar);
+	if (power_down) {
+		ath10k_core_stop(ar);
+		ath10k_hif_power_down(ar);
+	}
 
 	spin_lock_bh(&ar->data_lock);
 	list_for_each_entry(arvif, &ar->arvifs, list)
 		ath10k_mac_vif_beacon_cleanup(arvif);
 	spin_unlock_bh(&ar->data_lock);
+}
+
+void ath10k_halt(struct ath10k *ar)
+{
+	__ath10k_halt(ar, true);
+}
+
+void ath10k_mac_power_off_kept_fw(struct ath10k *ar)
+{
+	lockdep_assert_held(&ar->conf_mutex);
+
+	if (!ar->fw_kept_on)
+		return;
+
+	ar->fw_kept_on = false;
+	ath10k_core_stop(ar);
+	ath10k_hif_power_down(ar);
+}
+
+/*
+ * WCN3990 firmware often asserts in HTC when it is booted again, so keep it
+ * running while mac80211 stops the device and reuse it on the next start.
+ */
+static bool ath10k_mac_keep_fw_on(struct ath10k *ar, bool suspend)
+{
+	return QCA_REV_WCN3990(ar) && !suspend &&
+	       ar->state == ATH10K_STATE_ON &&
+	       !test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags);
 }
 
 static int ath10k_get_antenna(struct ieee80211_hw *hw, int radio_idx,
@@ -5288,6 +5318,14 @@ static int ath10k_start(struct ieee80211_hw *hw)
 
 	spin_unlock_bh(&ar->data_lock);
 
+	if (ar->fw_kept_on && ar->state == ATH10K_STATE_ON &&
+	    !test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags)) {
+		ar->fw_kept_on = false;
+		goto fw_up;
+	}
+
+	ath10k_mac_power_off_kept_fw(ar);
+
 	ret = ath10k_hif_power_up(ar, ATH10K_FIRMWARE_MODE_NORMAL);
 	if (ret) {
 		ath10k_err(ar, "Could not init hif: %d\n", ret);
@@ -5300,6 +5338,8 @@ static int ath10k_start(struct ieee80211_hw *hw)
 		ath10k_err(ar, "Could not init core: %d\n", ret);
 		goto err_power_down;
 	}
+
+fw_up:
 
 	if (ar->sys_cap_info & WMI_TLV_SYS_CAP_INFO_RFKILL) {
 		ret = ath10k_mac_rfkill_config(ar);
@@ -5476,7 +5516,10 @@ static void ath10k_stop(struct ieee80211_hw *hw, bool suspend)
 			 * then ath10k_halt() is already called via
 			 * ath10k_core_restart() and should not be called here.
 			 */
-			if (ar->state != ATH10K_STATE_RESTARTING) {
+			if (ath10k_mac_keep_fw_on(ar, suspend)) {
+				__ath10k_halt(ar, false);
+				ar->fw_kept_on = true;
+			} else if (ar->state != ATH10K_STATE_RESTARTING) {
 				ath10k_halt(ar);
 			} else {
 				/* Suspending here, because when in RESTARTING
