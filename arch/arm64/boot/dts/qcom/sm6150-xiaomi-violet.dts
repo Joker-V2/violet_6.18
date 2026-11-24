@@ -1086,8 +1086,48 @@
 	status = "okay";
 };
 
+&soc {
+	/* Named as on downstream: the HAL uses /sys/devices/platform/soc/soc:fpc1020 */
+	fpc1020 {
+		compatible = "fpc,fpc1020";
+		irq-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		vcc_spi-supply = <&vreg_l10c_3p3>;
+		vdd_io-supply = <&vreg_l10c_3p3>;
+		vdd_ana-supply = <&vreg_l10c_3p3>;
+		pinctrl-0 = <&fp_reset_reset>;
+		pinctrl-1 = <&fp_reset_active>;
+		pinctrl-2 = <&fp_irq_active>;
+		pinctrl-names = "fpc1020_reset_reset",
+				"fpc1020_reset_active",
+				"fpc1020_irq_active";
+	};
+};
+
 &tlmm {
 	gpio-reserved-ranges = <0 4>;
+
+	fp_irq_active: fp-irq-active-state {
+		pins = "gpio93";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	fp_reset_active: fp-reset-active-state {
+		pins = "gpio101";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	fp_reset_reset: fp-reset-reset-state {
+		pins = "gpio101";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
 
 	ts_reset_default: ts-reset-default-state {
 		pins = "gpio88";
