@@ -249,6 +249,14 @@
 			no-map;
 		};
 
+		/*
+		 * Video firmware treats IOVA below 0x70800000 as content
+		 * protected, so keep the non-secure context bank above it.
+		 */
+		video_cp_iova: video-cp-iova {
+			iommu-addresses = <&venus 0x0 0x0 0x0 0x70800000>;
+		};
+
 		wlan_msa_mem: wlan-msa@93300000 {
 			reg = <0x0 0x93300000 0x0 0x200000>;
 			no-map;
@@ -1181,6 +1189,11 @@
 
 /* Bluetooth HAL port, /dev/ttyHS0 */
 &uart7 {
+	status = "okay";
+};
+
+&venus {
+	memory-region = <&pil_video_mem>, <&video_cp_iova>;
 	status = "okay";
 };
 
