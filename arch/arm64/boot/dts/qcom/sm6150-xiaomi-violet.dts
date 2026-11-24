@@ -1034,6 +1034,12 @@
 	 */
 	/delete-property/ dma-coherent;
 
+	/*
+	 * Each discard takes CQE off and on again; the CQE read after that
+	 * hit SMMU faults and stalled the card.
+	 */
+	no-discard;
+
 	status = "okay";
 };
 

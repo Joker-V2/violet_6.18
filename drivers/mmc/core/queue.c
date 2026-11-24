@@ -6,6 +6,7 @@
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/blkdev.h>
+#include <linux/property.h>
 #include <linux/freezer.h>
 #include <linux/scatterlist.h>
 #include <linux/dma-mapping.h>
@@ -363,7 +364,8 @@ static struct gendisk *mmc_alloc_disk(struct mmc_queue *mq,
 	};
 	struct gendisk *disk;
 
-	if (mmc_card_can_erase(card))
+	if (mmc_card_can_erase(card) &&
+	    !device_property_read_bool(mmc_dev(host), "no-discard"))
 		mmc_queue_setup_discard(card, &lim);
 
 	lim.max_hw_sectors = min(host->max_blk_count, host->max_req_size / 512);
