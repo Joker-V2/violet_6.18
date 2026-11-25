@@ -991,6 +991,14 @@
 	status = "okay";
 };
 
+&pm6150_vib {
+	/* Driven by the LDO driver the vendor vibrator HAL expects */
+	compatible = "qcom,qpnp-vibrator-ldo";
+	qcom,vib-ldo-volt-uv = <2800000>;
+	qcom,disable-overdrive;
+	status = "okay";
+};
+
 &pm6150l_gpios {
 	vol_up_n: vol-up-n-state {
 		pins = "gpio2";
