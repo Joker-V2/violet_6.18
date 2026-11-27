@@ -15,6 +15,9 @@
 	aliases {
 		/* The machine driver names the amp tas2563.3-004c */
 		i2c3 = &i2c4;
+		/* SoundWire masters take their bus number from these */
+		swr1 = &swr1;
+		swr2 = &swr2;
 	};
 };
 
