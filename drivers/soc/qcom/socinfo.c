@@ -786,6 +786,155 @@ static void socinfo_debugfs_init(struct qcom_socinfo *qcom_socinfo,
 static void socinfo_debugfs_exit(struct qcom_socinfo *qcom_socinfo) {  }
 #endif /* CONFIG_DEBUG_FS */
 
+#ifdef CONFIG_QCOM_SOCINFO_LEGACY_ATTRS
+/*
+ * Vendor userspace built for msm-4.14 (the ACDB loader, the sensors registry,
+ * thermal-engine, ...) reads the board details from these soc0 attributes.
+ */
+static const struct socinfo *legacy_info;
+static size_t legacy_size;
+
+#define LEGACY_GET(field, def)						\
+	(offsetofend(struct socinfo, field) <= legacy_size ?		\
+	 le32_to_cpu(legacy_info->field) : (def))
+
+#define LEGACY_ATTR_U32(name, field, def)				\
+static ssize_t name##_show(struct device *dev,				\
+			   struct device_attribute *attr, char *buf)	\
+{									\
+	return sysfs_emit(buf, "%u\n", LEGACY_GET(field, def));	\
+}									\
+static DEVICE_ATTR_RO(name)
+
+LEGACY_ATTR_U32(raw_id, raw_id, 0);
+LEGACY_ATTR_U32(raw_version, raw_ver, 0);
+LEGACY_ATTR_U32(platform_version, plat_ver, 0);
+LEGACY_ATTR_U32(accessory_chip, accessory_chip, 0);
+LEGACY_ATTR_U32(platform_subtype_id, hw_plat_subtype, 0);
+LEGACY_ATTR_U32(pmic_model, pmic_model, U32_MAX);
+LEGACY_ATTR_U32(pmic_die_revision, pmic_die_rev, 0);
+LEGACY_ATTR_U32(foundry_id, foundry_id, 0);
+LEGACY_ATTR_U32(nproduct_id, nproduct_id, 0);
+
+#define LEGACY_HW_PLATFORM_QRD	11
+
+static const char *const legacy_hw_platforms[] = {
+	[0] = "Unknown",
+	[1] = "Surf",
+	[2] = "FFA",
+	[3] = "Fluid",
+	[4] = "SVLTE_FFA",
+	[5] = "SLVTE_SURF",
+	[7] = "MDM_MTP_NO_DISPLAY",
+	[8] = "MTP",
+	[9] = "Liquid",
+	[10] = "Dragon",
+	[LEGACY_HW_PLATFORM_QRD] = "QRD",
+	[13] = "HRD",
+	[14] = "DTV",
+	[21] = "RCM",
+	[23] = "STP",
+	[24] = "SBC",
+	[25] = "ADP",
+	[30] = "TTP",
+	[31] = "HDK",
+	[32] = "IOT",
+	[34] = "IDP",
+};
+
+static const char *const legacy_qrd_subtypes[] = {
+	[0] = "QRD",
+	[1] = "SKUAA",
+	[2] = "SKUF",
+	[3] = "SKUAB",
+	[5] = "SKUG",
+};
+
+static const char *const legacy_subtypes[] = {
+	[0] = "Unknown",
+	[1] = "charm",
+	[2] = "strange",
+	[3] = "strange_2a",
+};
+
+static ssize_t vendor_show(struct device *dev, struct device_attribute *attr,
+			   char *buf)
+{
+	return sysfs_emit(buf, "Qualcomm\n");
+}
+static DEVICE_ATTR_RO(vendor);
+
+static ssize_t build_id_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	return sysfs_emit(buf, "%-.32s\n", legacy_info->build_id);
+}
+static DEVICE_ATTR_RO(build_id);
+
+static ssize_t hw_platform_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	u32 plat = LEGACY_GET(hw_plat, 0);
+	const char *name = NULL;
+
+	if (plat < ARRAY_SIZE(legacy_hw_platforms))
+		name = legacy_hw_platforms[plat];
+
+	return sysfs_emit(buf, "%s\n", name ?: "Unknown");
+}
+static DEVICE_ATTR_RO(hw_platform);
+
+static ssize_t platform_subtype_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	bool qrd = LEGACY_GET(hw_plat, 0) == LEGACY_HW_PLATFORM_QRD;
+	u32 subtype = LEGACY_GET(hw_plat_subtype, 0);
+	const char *name = NULL;
+
+	if (qrd && subtype < ARRAY_SIZE(legacy_qrd_subtypes))
+		name = legacy_qrd_subtypes[subtype];
+	else if (!qrd && subtype < ARRAY_SIZE(legacy_subtypes))
+		name = legacy_subtypes[subtype];
+
+	return sysfs_emit(buf, "%s\n", name ?: (qrd ? "INVALID" : "Invalid"));
+}
+static DEVICE_ATTR_RO(platform_subtype);
+
+static struct attribute *legacy_attrs[] = {
+	&dev_attr_vendor.attr,
+	&dev_attr_raw_id.attr,
+	&dev_attr_raw_version.attr,
+	&dev_attr_build_id.attr,
+	&dev_attr_hw_platform.attr,
+	&dev_attr_platform_version.attr,
+	&dev_attr_accessory_chip.attr,
+	&dev_attr_platform_subtype.attr,
+	&dev_attr_platform_subtype_id.attr,
+	&dev_attr_pmic_model.attr,
+	&dev_attr_pmic_die_revision.attr,
+	&dev_attr_foundry_id.attr,
+	&dev_attr_nproduct_id.attr,
+	NULL
+};
+
+static const struct attribute_group legacy_group = {
+	.attrs = legacy_attrs,
+};
+
+static void socinfo_legacy_init(struct qcom_socinfo *qs,
+				const struct socinfo *info, size_t info_size)
+{
+	legacy_info = info;
+	legacy_size = info_size;
+	qs->attr.custom_attr_group = &legacy_group;
+}
+#else
+static void socinfo_legacy_init(struct qcom_socinfo *qs,
+				const struct socinfo *info, size_t info_size)
+{
+}
+#endif /* CONFIG_QCOM_SOCINFO_LEGACY_ATTRS */
+
 static int qcom_socinfo_probe(struct platform_device *pdev)
 {
 	struct qcom_socinfo *qs;
@@ -821,6 +970,8 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 		if (!qs->attr.serial_number)
 			return -ENOMEM;
 	}
+
+	socinfo_legacy_init(qs, info, item_size);
 
 	qs->soc_dev = soc_device_register(&qs->attr);
 	if (IS_ERR(qs->soc_dev))

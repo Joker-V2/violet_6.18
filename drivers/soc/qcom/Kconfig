@@ -227,6 +227,14 @@ config QCOM_SOCINFO
 	 Say yes here to support the Qualcomm socinfo driver, providing
 	 information about the SoC to user space.
 
+config QCOM_SOCINFO_LEGACY_ATTRS
+	bool "msm-4.14 style socinfo attributes"
+	depends on QCOM_SOCINFO
+	help
+	  Also expose hw_platform, platform_subtype, pmic_model and the other
+	  board details that vendor userspace built for msm-4.14 reads from
+	  /sys/devices/soc0.  If unsure, say N.
+
 config QCOM_SPM
 	tristate "Qualcomm Subsystem Power Manager (SPM)"
 	depends on ARCH_QCOM || COMPILE_TEST
