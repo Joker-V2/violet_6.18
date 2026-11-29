@@ -1231,6 +1231,10 @@
 		bolero: bolero-cdc {
 			compatible = "qcom,bolero-codec";
 
+			/* before the macros: their SoundWire masters need it */
+			bolero-clk-rsc-mngr {
+			};
+
 			va_macro: va-macro@62f20000 {
 			};
 
