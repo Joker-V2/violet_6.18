@@ -1253,7 +1253,8 @@
 			compatible = "qcom,sm6150-asoc-snd";
 			qcom,model = "sm6150-idp-snd-card";
 			qcom,mi2s-audio-intf = <1>;
-			qcom,auxpcm-audio-intf = <1>;
+			/* nothing on violet uses AUX PCM */
+			qcom,auxpcm-audio-intf = <0>;
 			qcom,msm-mi2s-master = <1>, <1>, <1>, <1>, <1>;
 			qcom,wsa-max-devs = <0>;
 			qcom,msm-mbhc-hphl-swh = <1>;
