@@ -1011,6 +1011,8 @@
 };
 
 &pm6150l_wled {
+	/* the panel's LEDs sit on the first two strings */
+	qcom,enabled-strings = <0 1>;
 	qcom,current-limit-microamp = <25000>;
 	qcom,cabc;
 	qcom,cabc-sel = <1>;
