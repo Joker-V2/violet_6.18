@@ -6,6 +6,7 @@
  * Copyright (c) 2023 Hans de Goede <hdegoede@redhat.com>
  */
 
+#include <drm/drm_panel.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
@@ -14,11 +15,16 @@
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
 #include <linux/module.h>
+#include <linux/pm_wakeup.h>
 
 #include <linux/unaligned.h>
 
 #define NVT_TS_TOUCH_START		0x00
 #define NVT_TS_TOUCH_SIZE		6
+
+#define NVT_TS_HOST_CMD			0x50
+#define NVT_TS_CMD_DEEP_SLEEP		0x11
+#define NVT_TS_CMD_GESTURE_MODE		0x13
 
 #define NVT_TS_PARAMETERS_START		0x78
 /* These are offsets from NVT_TS_PARAMETERS_START */
@@ -41,6 +47,12 @@
 #define NVT_TS_TOUCH_UPDATE		2
 #define NVT_TS_TOUCH_RELEASE		3
 
+/* In gesture mode the slot field holds the gesture */
+#define NVT_TS_GESTURE_DOUBLE_TAP	15
+/* or this, with the gesture on a function page */
+#define NVT_TS_GESTURE_FUNC_PAGE	30
+#define NVT_TS_FUNC_PAGE_GESTURE	1
+
 static const int nvt_ts_irq_type[4] = {
 	IRQF_TRIGGER_RISING,
 	IRQF_TRIGGER_FALLING,
@@ -51,6 +63,7 @@ static const int nvt_ts_irq_type[4] = {
 struct nvt_ts_i2c_chip_data {
 	u8 wake_type;
 	u8 chip_id;
+	bool gestures;
 };
 
 struct nvt_ts_data {
@@ -61,6 +74,22 @@ struct nvt_ts_data {
 	struct touchscreen_properties prop;
 	int max_touches;
 	u8 buf[NVT_TS_TOUCH_SIZE * NVT_TS_MAX_TOUCHES];
+
+	/*
+	 * In a TDDI the touch controller follows the panel: it is put to
+	 * sleep, or set to wait for a double tap, when the panel turns off.
+	 * The fields below are protected by the input device's mutex.
+	 */
+	struct drm_panel_follower panel_follower;
+	struct wakeup_source *gesture_ws;
+	bool follows_panel;
+	bool panel_off;
+	bool running;
+	bool irq_on;
+	bool irq_wake;
+	bool suspended;
+	bool gesture_armed;
+	bool double_tap;
 };
 
 static int nvt_ts_read_data(struct i2c_client *client, u8 reg, u8 *data, int count)
@@ -89,6 +118,48 @@ static int nvt_ts_read_data(struct i2c_client *client, u8 reg, u8 *data, int cou
 	return 0;
 }
 
+static int nvt_ts_send_cmd(struct i2c_client *client, u8 cmd)
+{
+	u8 buf[2] = { NVT_TS_HOST_CMD, cmd };
+	int ret;
+
+	ret = i2c_master_send(client, buf, sizeof(buf));
+	if (ret != sizeof(buf)) {
+		dev_err(&client->dev, "Error sending command 0x%02x: %d\n", cmd, ret);
+		return (ret < 0) ? ret : -EIO;
+	}
+
+	return 0;
+}
+
+static void nvt_ts_report_gesture(struct nvt_ts_data *data)
+{
+	u8 gesture = data->buf[0] >> NVT_TS_TOUCH_SLOT_SHIFT;
+
+	if (gesture == NVT_TS_GESTURE_FUNC_PAGE &&
+	    data->buf[1] == NVT_TS_FUNC_PAGE_GESTURE)
+		gesture = data->buf[2];
+
+	if (gesture != NVT_TS_GESTURE_DOUBLE_TAP)
+		return;
+
+	input_report_key(data->input, KEY_WAKEUP, 1);
+	input_sync(data->input);
+	input_report_key(data->input, KEY_WAKEUP, 0);
+	input_sync(data->input);
+}
+
+static irqreturn_t nvt_ts_hardirq(int irq, void *dev_id)
+{
+	struct nvt_ts_data *data = dev_id;
+
+	/* Stay awake until the wakeup key has been reported and read */
+	if (READ_ONCE(data->gesture_armed))
+		pm_wakeup_ws_event(data->gesture_ws, 1000, false);
+
+	return IRQ_WAKE_THREAD;
+}
+
 static irqreturn_t nvt_ts_irq(int irq, void *dev_id)
 {
 	struct nvt_ts_data *data = dev_id;
@@ -101,6 +172,11 @@ static irqreturn_t nvt_ts_irq(int irq, void *dev_id)
 				 data->max_touches * NVT_TS_TOUCH_SIZE);
 	if (error)
 		return IRQ_HANDLED;
+
+	if (READ_ONCE(data->gesture_armed)) {
+		nvt_ts_report_gesture(data);
+		return IRQ_HANDLED;
+	}
 
 	for (i = 0; i < data->max_touches; i++) {
 		touch = &data->buf[i * NVT_TS_TOUCH_SIZE];
@@ -142,6 +218,43 @@ static irqreturn_t nvt_ts_irq(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+/*
+ * The IRQ is on while the touchscreen is open and the panel is on, or while
+ * the controller waits for a gesture.
+ */
+static void nvt_ts_update_irq(struct nvt_ts_data *data)
+{
+	bool on = data->running && (!data->panel_off || data->gesture_armed);
+
+	if (on == data->irq_on)
+		return;
+
+	if (on)
+		enable_irq(data->client->irq);
+	else
+		disable_irq(data->client->irq);
+
+	data->irq_on = on;
+}
+
+static void nvt_ts_arm_gesture(struct nvt_ts_data *data)
+{
+	WRITE_ONCE(data->gesture_armed, true);
+
+	if (!data->irq_wake && !enable_irq_wake(data->client->irq))
+		data->irq_wake = true;
+}
+
+static void nvt_ts_disarm_gesture(struct nvt_ts_data *data)
+{
+	WRITE_ONCE(data->gesture_armed, false);
+
+	if (data->irq_wake) {
+		disable_irq_wake(data->client->irq);
+		data->irq_wake = false;
+	}
+}
+
 static int nvt_ts_start(struct input_dev *dev)
 {
 	struct nvt_ts_data *data = input_get_drvdata(dev);
@@ -153,7 +266,8 @@ static int nvt_ts_start(struct input_dev *dev)
 		return error;
 	}
 
-	enable_irq(data->client->irq);
+	data->running = true;
+	nvt_ts_update_irq(data);
 	gpiod_set_value_cansleep(data->reset_gpio, 0);
 
 	return 0;
@@ -163,7 +277,9 @@ static void nvt_ts_stop(struct input_dev *dev)
 {
 	struct nvt_ts_data *data = input_get_drvdata(dev);
 
-	disable_irq(data->client->irq);
+	nvt_ts_disarm_gesture(data);
+	data->running = false;
+	nvt_ts_update_irq(data);
 	gpiod_set_value_cansleep(data->reset_gpio, 1);
 	regulator_bulk_disable(ARRAY_SIZE(data->regulators), data->regulators);
 }
@@ -173,8 +289,15 @@ static int nvt_ts_suspend(struct device *dev)
 	struct nvt_ts_data *data = i2c_get_clientdata(to_i2c_client(dev));
 
 	mutex_lock(&data->input->mutex);
-	if (input_device_enabled(data->input))
+	/*
+	 * When following the panel, the controller was put to sleep or set to
+	 * wait for a gesture already, when the panel turned off.
+	 */
+	if (input_device_enabled(data->input) &&
+	    !(data->follows_panel && data->panel_off)) {
 		nvt_ts_stop(data->input);
+		data->suspended = true;
+	}
 	mutex_unlock(&data->input->mutex);
 
 	return 0;
@@ -185,11 +308,151 @@ static int nvt_ts_resume(struct device *dev)
 	struct nvt_ts_data *data = i2c_get_clientdata(to_i2c_client(dev));
 
 	mutex_lock(&data->input->mutex);
-	if (input_device_enabled(data->input))
+	if (data->suspended) {
 		nvt_ts_start(data->input);
+		data->suspended = false;
+	}
 	mutex_unlock(&data->input->mutex);
 
 	return 0;
+}
+
+static int nvt_ts_panel_disabling(struct drm_panel_follower *follower)
+{
+	struct nvt_ts_data *data = container_of(follower, struct nvt_ts_data,
+						panel_follower);
+	struct input_dev *input = data->input;
+	int i;
+
+	mutex_lock(&input->mutex);
+
+	/* No more touches from here on */
+	data->panel_off = true;
+	nvt_ts_update_irq(data);
+
+	if (data->running) {
+		for (i = 0; i < data->max_touches; i++) {
+			input_mt_slot(input, i);
+			input_mt_report_slot_inactive(input);
+		}
+		input_mt_sync_frame(input);
+		input_sync(input);
+
+		if (READ_ONCE(data->double_tap) &&
+		    !nvt_ts_send_cmd(data->client, NVT_TS_CMD_GESTURE_MODE))
+			nvt_ts_arm_gesture(data);
+		else
+			nvt_ts_send_cmd(data->client, NVT_TS_CMD_DEEP_SLEEP);
+	}
+
+	/* Back on if waiting for a gesture */
+	nvt_ts_update_irq(data);
+
+	mutex_unlock(&input->mutex);
+
+	return 0;
+}
+
+static int nvt_ts_panel_enabled(struct drm_panel_follower *follower)
+{
+	struct nvt_ts_data *data = container_of(follower, struct nvt_ts_data,
+						panel_follower);
+
+	/* Turning the panel on resets the controller to normal operation */
+	mutex_lock(&data->input->mutex);
+	nvt_ts_disarm_gesture(data);
+	data->panel_off = false;
+	nvt_ts_update_irq(data);
+	mutex_unlock(&data->input->mutex);
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs nvt_ts_panel_follower_funcs = {
+	.panel_disabling = nvt_ts_panel_disabling,
+	.panel_enabled = nvt_ts_panel_enabled,
+};
+
+/* Double tap to wake switch, where Xiaomi's touch drivers have it */
+static ssize_t double_tap_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct nvt_ts_data *data = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(data->double_tap));
+}
+
+static ssize_t double_tap_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct nvt_ts_data *data = dev_get_drvdata(dev);
+	bool enable;
+	int error;
+
+	error = kstrtobool(buf, &enable);
+	if (error)
+		return error;
+
+	/* Applies the next time the panel turns off */
+	WRITE_ONCE(data->double_tap, enable);
+
+	return count;
+}
+static DEVICE_ATTR_RW(double_tap);
+
+static struct attribute *nvt_ts_touch_attrs[] = {
+	&dev_attr_double_tap.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(nvt_ts_touch);
+
+static void nvt_ts_unregister_wakeup_source(void *ws)
+{
+	wakeup_source_unregister(ws);
+}
+
+static void nvt_ts_destroy_class(void *class)
+{
+	class_destroy(class);
+}
+
+static void nvt_ts_unregister_device(void *dev)
+{
+	device_unregister(dev);
+}
+
+static int nvt_ts_setup_gestures(struct nvt_ts_data *data)
+{
+	struct device *dev = &data->client->dev;
+	struct device *touch_dev;
+	struct class *class;
+	int error;
+
+	data->gesture_ws = wakeup_source_register(NULL, "nvt-ts-gesture");
+	if (!data->gesture_ws)
+		return -ENOMEM;
+
+	error = devm_add_action_or_reset(dev, nvt_ts_unregister_wakeup_source,
+					 data->gesture_ws);
+	if (error)
+		return error;
+
+	class = class_create("touch");
+	if (IS_ERR(class))
+		return PTR_ERR(class);
+
+	error = devm_add_action_or_reset(dev, nvt_ts_destroy_class, class);
+	if (error)
+		return error;
+
+	touch_dev = device_create_with_groups(class, NULL, MKDEV(0, 0), data,
+					      nvt_ts_touch_groups, "touch_dev");
+	if (IS_ERR(touch_dev))
+		return PTR_ERR(touch_dev);
+
+	return devm_add_action_or_reset(dev, nvt_ts_unregister_device,
+					touch_dev);
 }
 
 static DEFINE_SIMPLE_DEV_PM_OPS(nvt_ts_pm_ops, nvt_ts_suspend, nvt_ts_resume);
@@ -287,6 +550,10 @@ static int nvt_ts_probe(struct i2c_client *client)
 	input_set_abs_params(input, ABS_MT_POSITION_Y, 0, height - 1, 0, 0);
 	touchscreen_parse_properties(input, true, &data->prop);
 
+	data->follows_panel = chip->gestures && drm_is_panel_follower(dev);
+	if (data->follows_panel)
+		input_set_capability(input, EV_KEY, KEY_WAKEUP);
+
 	error = input_mt_init_slots(input, data->max_touches,
 				    INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
 	if (error)
@@ -295,7 +562,23 @@ static int nvt_ts_probe(struct i2c_client *client)
 	data->input = input;
 	input_set_drvdata(input, data);
 
-	error = devm_request_threaded_irq(dev, client->irq, NULL, nvt_ts_irq,
+	/*
+	 * Wait for the panel before requesting the IRQ, which sets its trigger:
+	 * a deferred probe must leave the IRQ as the device tree has it.
+	 */
+	if (data->follows_panel) {
+		data->panel_follower.funcs = &nvt_ts_panel_follower_funcs;
+		error = devm_drm_panel_add_follower(dev, &data->panel_follower);
+		if (error)
+			return dev_err_probe(dev, error, "failed to follow the panel\n");
+
+		error = nvt_ts_setup_gestures(data);
+		if (error)
+			return dev_err_probe(dev, error, "failed to set up gestures\n");
+	}
+
+	error = devm_request_threaded_irq(dev, client->irq, nvt_ts_hardirq,
+					  nvt_ts_irq,
 					  IRQF_ONESHOT | IRQF_NO_AUTOEN |
 						nvt_ts_irq_type[irq_type],
 					  client->name, data);
@@ -321,6 +604,7 @@ static const struct nvt_ts_i2c_chip_data nvt_nt11205_ts_data = {
 static const struct nvt_ts_i2c_chip_data nvt_nt36672a_ts_data = {
 	.wake_type = 0x01,
 	.chip_id = 0x08,
+	.gestures = true,
 };
 
 static const struct of_device_id nvt_ts_of_match[] = {
