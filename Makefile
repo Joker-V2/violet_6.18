@@ -1430,9 +1430,15 @@ quiet_cmd_headers_install = INSTALL $(INSTALL_HDR_PATH)/include
 	rsync -mrl --include='*/' --include='*\.h' --exclude='*' \
 	usr/include $(INSTALL_HDR_PATH)
 
+# The UAPI of out-of-tree modules, from the include dirs in VENDOR_UAPI
+quiet_cmd_vendor_uapi_install = INSTALL $(INSTALL_HDR_PATH)/include (vendor UAPI)
+      cmd_vendor_uapi_install = \
+	$(foreach d,$(VENDOR_UAPI),cp -R $(d)/. $(INSTALL_HDR_PATH)/include/;)
+
 PHONY += headers_install
 headers_install: headers
 	$(call cmd,headers_install)
+	$(if $(VENDOR_UAPI),$(call cmd,vendor_uapi_install))
 
 PHONY += archheaders archscripts
 
