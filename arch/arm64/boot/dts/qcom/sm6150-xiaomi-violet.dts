@@ -557,6 +557,8 @@
 	qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
 	qcom,platform-te-gpio = <&tlmm 90 0>;
 	qcom,platform-reset-gpio = <&tlmm 91 0>;
+	/* The touch part waits for a double tap while the panel is off */
+	qcom,platform-reset-gpio-always-on;
 
 	qcom,mdss-dsi-display-timings {
 		timing@0 {
@@ -611,8 +613,13 @@
 		compatible = "novatek,nt36672a-ts";
 		reg = <0x01>;
 
-		interrupts-extended = <&tlmm 89 IRQ_TYPE_EDGE_RISING>;
+		/*
+		 * Typed like the FT8719 on the same line, so it maps whichever
+		 * probes first. The driver sets the edge the controller uses.
+		 */
+		interrupts-extended = <&tlmm 89 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 88 GPIO_ACTIVE_LOW>;
+		panel = <&dsi_nt36672a_shenchao_video>;
 
 		iovcc-supply = <&vreg_l13a_1p8>;
 
