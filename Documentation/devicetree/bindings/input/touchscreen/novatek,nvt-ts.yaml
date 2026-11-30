@@ -30,6 +30,12 @@ properties:
   vcc-supply: true
   iovcc-supply: true
 
+  panel:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The panel the touchscreen is part of. The touchscreen is put to sleep,
+      or set to wait for a double tap, when the panel turns off.
+
 required:
   - compatible
   - reg
