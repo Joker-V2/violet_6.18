@@ -522,6 +522,19 @@
 	/delete-property/ dma-coherent;
 };
 
+/*
+ * Kernel crypto runs on the ARMv8 crypto extensions and storage encryption
+ * on ICE: nothing drives the crypto engine. A consumer that never probes
+ * would keep the interconnects from their sync_state(), at full bandwidth.
+ */
+&crypto {
+	status = "disabled";
+};
+
+&cryptobam {
+	status = "disabled";
+};
+
 &dsi_ft8719_tianma_video {
 	qcom,dsi-ctrl-num = <0>;
 	qcom,dsi-phy-num = <0>;
