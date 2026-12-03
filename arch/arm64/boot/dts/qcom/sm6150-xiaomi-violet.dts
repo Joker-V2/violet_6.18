@@ -427,6 +427,13 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
+		vreg_l11a_1p8: ldo11 {
+			regulator-name = "vreg_l11a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1890000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
 		vreg_l12a_1p8: ldo12 {
 			regulator-name = "vreg_l12a_1p8";
 			regulator-min-microvolt = <1800000>;
@@ -452,6 +459,13 @@
 			regulator-allow-set-load;
 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
 						   RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l17a_3p1: ldo17 {
+			regulator-name = "vreg_l17a_3p1";
+			regulator-min-microvolt = <3072000>;
+			regulator-max-microvolt = <3230000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
 
@@ -800,6 +814,9 @@
 		qcom,smb-temp-max = <800>;
 		qcom,chg-term-src = <1>;
 		qcom,chg-term-current-ma = <(-200)>;
+
+		/* No USB PD stack: the charger reports the USB role itself */
+		qcom,usb-pd-disable;
 
 		chgr@1000 {
 			reg = <0x1000>;
@@ -1220,6 +1237,32 @@
 
 /* Bluetooth HAL port, /dev/ttyHS0 */
 &uart7 {
+	status = "okay";
+};
+
+&usb_1 {
+	/* The port is USB 2.0 only, so run without the USB 3 PHY */
+	qcom,select-utmi-as-pipe-clk;
+
+	extcon = <&pm6150_charger>;
+
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	extcon = <&pm6150_charger>;
+	maximum-speed = "high-speed";
+
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+};
+
+&usb_1_hsphy {
+	vdd-supply = <&vreg_l4a_0p9>;
+	vdda-pll-supply = <&vreg_l11a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l17a_3p1>;
+
 	status = "okay";
 };
 
