@@ -719,6 +719,8 @@
 		rng@793000 {
 			compatible = "qcom,qcs615-trng", "qcom,trng";
 			reg = <0x0 0x00793000 0x0 0x1000>;
+			clocks = <&gcc GCC_PRNG_AHB_CLK>;
+			clock-names = "core";
 		};
 
 		sdhc_1: sdhci@7c4000 {
