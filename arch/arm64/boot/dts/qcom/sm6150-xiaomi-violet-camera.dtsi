@@ -12,11 +12,18 @@
  */
 
 / {
-	/* The camera driver switches its GDSCs as regulators */
+	/*
+	 * The camera driver switches its GDSCs as regulators. camcc does not
+	 * scale CX with its clocks (up to 600 MHz, which needs TURBO), so
+	 * Titan's GDSC holds CX there while the camera is powered.
+	 */
 	cam_titan_top_gdsc: regulator-cam-titan-top-gdsc {
 		compatible = "qcom,gdsc-regulator";
 		regulator-name = "cam_titan_top_gdsc";
-		power-domains = <&camcc TITAN_TOP_GDSC>;
+		power-domains = <&camcc TITAN_TOP_GDSC>,
+				<&rpmhpd RPMHPD_CX>;
+		power-domain-names = "gdsc", "cx";
+		qcom,cx-level = <RPMH_REGULATOR_LEVEL_TURBO>;
 	};
 
 	cam_bps_gdsc: regulator-cam-bps-gdsc {
