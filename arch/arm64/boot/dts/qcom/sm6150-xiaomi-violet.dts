@@ -16,6 +16,7 @@
 #include "dsi-panel-ft8719-tianma-fhd-video.dtsi"
 #include "dsi-panel-nt36672a-shenchao-fhd-video.dtsi"
 #include "sm6150-xiaomi-violet-audio.dtsi"
+#include "sm6150-xiaomi-violet-camera.dtsi"
 
 /*
  * The GPU, video, CDSP and ADSP firmware regions sit lower on violet than on
