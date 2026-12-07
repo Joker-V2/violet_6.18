@@ -3,8 +3,8 @@
  * SM6150 display subsystem for the downstream display driver
  * (techpack/display). Hardware values from msm-4.14 sm6150-sde.dtsi.
  *
- * The SDE RSC, the rotator, writeback and DisplayPort are left out: the
- * driver is built without them.
+ * The SDE RSC, writeback and DisplayPort are left out: the driver is
+ * built without them.
  */
 
 &soc {
@@ -200,6 +200,58 @@
 		iommus = <&apps_smmu 0x800 0x0>;
 
 		status = "disabled";
+	};
+
+	/*
+	 * The offline rotator, a V4L2 mem2mem device the composer turns
+	 * layers with: the pipes of this MDP cannot rotate by 90 degrees.
+	 */
+	mdss_rotator: rotator@ae00000 {
+		compatible = "qcom,sde_rotator";
+		reg = <0x0 0x0ae00000 0x0 0xac000>,
+		      <0x0 0x0aeb8000 0x0 0x3000>;
+		reg-names = "mdp_phys",
+			    "rot_vbif_phys";
+
+		clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+			 <&dispcc DISP_CC_MDSS_ROT_CLK>;
+		clock-names = "iface_clk",
+			      "rot_clk";
+
+		power-domains = <&dispcc MDSS_CORE_GDSC>;
+
+		interrupt-parent = <&mdss_mdp>;
+		interrupts = <2>;
+
+		interconnects = <&mmss_noc MASTER_ROTATOR QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
+				 &config_noc SLAVE_DISPLAY_CFG QCOM_ICC_TAG_ACTIVE_ONLY>;
+		interconnect-names = "qcom,rot-data-bus0",
+				     "qcom,sde-reg-bus";
+
+		qcom,mdss-rot-mode = <1>;
+		qcom,mdss-highest-bank-bit = <0x1>;
+
+		qcom,mdss-rot-vbif-qos-setting = <3 3 3 3 3 3 3 3>;
+		qcom,mdss-rot-vbif-memtype = <3 3>;
+		qcom,mdss-rot-cdp-setting = <1 1>;
+		qcom,mdss-rot-qos-lut = <0x0 0x0 0x0 0x0>;
+		qcom,mdss-rot-danger-lut = <0x0 0x0>;
+		qcom,mdss-rot-safe-lut = <0x0000ffff 0x0000ffff>;
+
+		qcom,mdss-rot-qos-cpu-mask = <0xf>;
+		qcom,mdss-rot-qos-cpu-dma-latency = <75>;
+
+		qcom,mdss-default-ot-rd-limit = <32>;
+		qcom,mdss-default-ot-wr-limit = <32>;
+
+		qcom,mdss-sbuf-headroom = <20>;
+
+		smmu_rot_unsec: smmu-rot-unsec {
+			compatible = "qcom,smmu_sde_rot_unsec";
+			iommus = <&apps_smmu 0xc40 0x0>;
+		};
 	};
 
 	mdss_dsi0: dsi-ctrl@ae94000 {
