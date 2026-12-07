@@ -213,9 +213,11 @@
 		reg-names = "mdp_phys",
 			    "rot_vbif_phys";
 
-		clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+		clocks = <&gcc GCC_DISP_HF_AXI_CLK>,
+			 <&dispcc DISP_CC_MDSS_AHB_CLK>,
 			 <&dispcc DISP_CC_MDSS_ROT_CLK>;
-		clock-names = "iface_clk",
+		clock-names = "axi_clk",
+			      "iface_clk",
 			      "rot_clk";
 
 		power-domains = <&dispcc MDSS_CORE_GDSC>;
