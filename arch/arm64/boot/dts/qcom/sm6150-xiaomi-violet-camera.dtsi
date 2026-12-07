@@ -8,8 +8,11 @@
  * EEPROMs and the rear actuator. Hardware values from msm-4.14
  * sm6150-camera.dtsi and the violet sensor dtsi.
  *
- * The flash is left out for now: the driver has no flash LED to drive.
+ * The flash LEDs light through the camera driver's torch triggers, which
+ * leds-qcom-flash binds to: torch works, flash strobes do not yet.
  */
+
+#include <dt-bindings/leds/common.h>
 
 / {
 	/*
@@ -112,6 +115,31 @@
 			regulator-min-microvolt = <1200000>;
 			regulator-max-microvolt = <1200000>;
 		};
+	};
+};
+
+&pm6150l_flash {
+	status = "okay";
+
+	/* 255 mA so the camera driver's mA values map 1:1 to brightness */
+	led-0 {
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <1>;
+		led-max-microamp = <255000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+		linux,default-trigger = "torch0_trigger";
+	};
+
+	led-1 {
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <2>;
+		led-max-microamp = <255000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+		linux,default-trigger = "torch1_trigger";
 	};
 };
 
@@ -1121,6 +1149,48 @@
 	};
 };
 
+&soc {
+	led_flash_rear: qcom,camera-flash {
+		cell-index = <0>;
+		compatible = "qcom,camera-flash";
+		flash-source = <&cam_flash0 &cam_flash1>;
+		torch-source = <&cam_torch0 &cam_torch1>;
+		switch-source = <&cam_switch &cam_switch>;
+		status = "okay";
+
+		/* The LED triggers the driver registers and fires */
+		cam_flash0: flash-0 {
+			qcom,default-led-trigger = "flash0_trigger";
+			qcom,max-current = <1500>;
+			qcom,current-ma = <900>;
+			qcom,duration-ms = <1280>;
+		};
+
+		cam_flash1: flash-1 {
+			qcom,default-led-trigger = "flash1_trigger";
+			qcom,max-current = <1500>;
+			qcom,current-ma = <900>;
+			qcom,duration-ms = <1280>;
+		};
+
+		cam_torch0: torch-0 {
+			qcom,default-led-trigger = "torch0_trigger";
+			qcom,max-current = <255>;
+			qcom,current-ma = <100>;
+		};
+
+		cam_torch1: torch-1 {
+			qcom,default-led-trigger = "torch1_trigger";
+			qcom,max-current = <255>;
+			qcom,current-ma = <100>;
+		};
+
+		cam_switch: switch {
+			qcom,default-led-trigger = "switch2_trigger";
+		};
+	};
+};
+
 &cam_cci {
 	qcom,cam-res-mgr {
 		compatible = "qcom,cam-res-mgr";
@@ -1270,6 +1340,7 @@
 		sensor-position-yaw = <180>;
 		actuator-src = <&actuator_rear>;
 		eeprom-src = <&eeprom_rear>;
+		led-flash-src = <&led_flash_rear>;
 		cam_vio-supply = <&vreg_l13a_1p8>;
 		cam_vana-supply = <&vreg_cam_vana0_2p9>;
 		cam_vaf-supply = <&vreg_l19a_2p8>;
