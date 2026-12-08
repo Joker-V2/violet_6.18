@@ -3,8 +3,8 @@
  * SM6150 display subsystem for the downstream display driver
  * (techpack/display). Hardware values from msm-4.14 sm6150-sde.dtsi.
  *
- * The SDE RSC, writeback and DisplayPort are left out: the driver is
- * built without them.
+ * The SDE RSC and DisplayPort are left out: the driver is built without
+ * them.
  */
 
 &soc {
@@ -54,7 +54,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		connectors = <&sde_dsi &smmu_sde_unsec>;
+		connectors = <&sde_dsi &smmu_sde_unsec &sde_wb>;
 
 		/* hw blocks */
 		qcom,sde-off = <0x1000>;
@@ -91,6 +91,12 @@
 
 		qcom,sde-cdm-off = <0x7a200>;
 		qcom,sde-cdm-size = <0x224>;
+
+		qcom,sde-wb-off = <0x66000>;
+		qcom,sde-wb-size = <0x2c8>;
+		qcom,sde-wb-xin-id = <6>;
+		qcom,sde-wb-id = <2>;
+		qcom,sde-wb-clk-ctrl = <0x3b8 24>;
 
 		qcom,sde-dither-off = <0x30e0 0x30e0 0x30e0 0x30e0>;
 		qcom,sde-dither-version = <0x00010000>;
@@ -406,6 +412,13 @@
 		qcom,mdp = <&mdss_mdp>;
 
 		status = "disabled";
+	};
+
+	/* Writeback, for virtual displays such as screen recording */
+	sde_wb: wb-display {
+		compatible = "qcom,wb-display";
+		cell-index = <0>;
+		label = "wb_display";
 	};
 };
 
