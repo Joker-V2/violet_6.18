@@ -530,6 +530,8 @@
 		interrupts = <GIC_SPI 459 IRQ_TYPE_EDGE_RISING>;
 		qcom,cpas-hw-ver = <0x150100>; /* Titan v150 v1.0.0 */
 		camnoc-axi-min-ib-bw = <3000000000>;
+		/* Keep CPUs out of power collapse while the camera is on */
+		qcom,cpu-latency-us = <100>;
 		regulator-names = "camss-vdd";
 		camss-vdd-supply = <&cam_titan_top_gdsc>;
 		clock-names = "gcc_axi_clk",
