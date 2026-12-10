@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * IPA of SM6150 for the downstream IPA v3 driver: the modem data path.
+ * From the msm-4.19 SM6150 device tree, with interconnects for the bus votes.
+ */
+
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/interconnect/qcom,icc.h>
+#include <dt-bindings/interconnect/qcom,qcs615-rpmh.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	qcom,msm_gsi {
+		compatible = "qcom,msm_gsi";
+	};
+
+	qcom,rmnet-ipa {
+		compatible = "qcom,rmnet-ipa3";
+		qcom,rmnet-ipa-ssr;
+		qcom,ipa-platform-type-msm;
+		qcom,ipa-advertise-sg-support;
+		qcom,ipa-napi-enable;
+	};
+};
+
+&{/smp2p-mpss} {
+	ipa_smp2p_out: ipa-ap-to-modem {
+		qcom,entry-name = "ipa";
+		#qcom,smem-state-cells = <1>;
+	};
+
+	ipa_smp2p_in: ipa-modem-to-ap {
+		qcom,entry-name = "ipa";
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+};
+
+&soc {
+	ipa_hw: ipa@1e00000 {
+		compatible = "qcom,ipa";
+		reg = <0x0 0x01e00000 0x0 0x34000>,
+		      <0x0 0x01e04000 0x0 0x2c000>;
+		reg-names = "ipa-base", "gsi-base";
+		interrupts = <GIC_SPI 311 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ipa-irq", "gsi-irq";
+
+		/* The GSI firmware, ipa_fws.mdt, is loaded here */
+		memory-region = <&ipa_fw_mem>;
+
+		qcom,ipa-hw-ver = <16>; /* IPA v4.2 */
+		qcom,ipa-hw-mode = <0>;
+		qcom,platform-type = <1>; /* MSM */
+		qcom,ee = <0>;
+		qcom,use-ipa-tethering-bridge;
+		qcom,modem-cfg-emb-pipe-flt;
+		qcom,ipa-wdi2;
+		qcom,ipa-wdi2_over_gsi;
+		qcom,ipa-fltrt-not-hashable;
+		qcom,use-64-bit-dma-mask;
+		qcom,arm-smmu;
+		/* ap, wlan and uc, no 11ad: the GSI firmware loads once all probe */
+		qcom,max_num_smmu_cb = <3>;
+		qcom,ipa-endp-delay-wa;
+
+		/* IPA core clock, the IP0 BCM */
+		clocks = <&rpmhcc RPMH_IPA_CLK>;
+		clock-names = "core_clk";
+
+		interconnects = <&aggre1_noc MASTER_IPA QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+				<&aggre1_noc MASTER_IPA QCOM_ICC_TAG_ALWAYS
+				 &system_noc SLAVE_IMEM QCOM_ICC_TAG_ALWAYS>,
+				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
+				 &config_noc SLAVE_IPA_CFG QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "ipa_to_ebi1", "ipa_to_imem",
+				     "appss_to_ipa";
+		qcom,interconnect,num-cases = <5>;
+		qcom,interconnect,num-paths = <3>;
+		/* ab ib per path, in kBps */
+		qcom,no-vote = <0 0 0 0 0 0>;
+		qcom,svs2 = <80000 465000 80000 68570 80000 30>;
+		qcom,svs = <80000 2000000 80000 267461 80000 109890>;
+		qcom,nominal = <206000 4000000 206000 712961 206000 491520>;
+		qcom,turbo = <206000 5598900 206000 1436481 206000 491520>;
+		qcom,bus-vector-names = "MIN", "SVS2", "SVS", "NOMINAL", "TURBO";
+		qcom,throughput-threshold = <310 600 1000>;
+		qcom,scaling-exceptions = <>;
+
+		qcom,smp2p_map_ipa_1_out {
+			compatible = "qcom,smp2p-map-ipa-1-out";
+			qcom,smem-states = <&ipa_smp2p_out 0>;
+			qcom,smem-state-names = "ipa-smp2p-out";
+		};
+
+		qcom,smp2p_map_ipa_1_in {
+			compatible = "qcom,smp2p-map-ipa-1-in";
+			interrupts-extended = <&ipa_smp2p_in 0 IRQ_TYPE_NONE>;
+			interrupt-names = "ipa-smp2p-in";
+		};
+
+		/* The context banks are in bypass, as on msm-4.19 */
+		ipa_smmu_ap: ipa_smmu_ap {
+			compatible = "qcom,ipa-smmu-ap-cb";
+			iommus = <&apps_smmu 0x1520 0x0>;
+			qcom,iommu-dma-addr-pool = <0x20000000 0x40000000>;
+			/* modem tables in IMEM */
+			qcom,additional-mapping = <0x146a8000 0x146a8000 0x2000>;
+		};
+
+		ipa_smmu_wlan: ipa_smmu_wlan {
+			compatible = "qcom,ipa-smmu-wlan-cb";
+			iommus = <&apps_smmu 0x1521 0x0>;
+			/* ipa-uc ram */
+			qcom,additional-mapping = <0x1e60000 0x1e60000 0x80000>;
+		};
+
+		ipa_smmu_uc: ipa_smmu_uc {
+			compatible = "qcom,ipa-smmu-uc-cb";
+			iommus = <&apps_smmu 0x1522 0x0>;
+			qcom,iommu-dma-addr-pool = <0x40400000 0x1fc00000>;
+		};
+	};
+};
