@@ -483,6 +483,14 @@ static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
 		}
 	}
 
+	/*
+	 * QCS615's hypervisor keeps context banks 10-12 of the apps SMMU for
+	 * its own streams and ignores S2CR writes pointing others at them.
+	 */
+	if (of_device_is_compatible(smmu->dev->of_node, "qcom,qcs615-smmu-500") &&
+	    smmu->num_context_banks > 12)
+		bitmap_set(smmu->context_map, 10, 3);
+
 	for (i = 0; i < smmu->num_mapping_groups; i++) {
 		smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(i));
 
