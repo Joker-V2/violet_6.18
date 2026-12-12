@@ -199,8 +199,12 @@ static inline bool selinux_policycap_userspace_initial_context(void)
 
 static inline bool selinux_policycap_netlink_xperm(void)
 {
-	return READ_ONCE(
-		selinux_state.policycap[POLICYDB_CAP_NETLINK_XPERM]);
+	/*
+	 * violet's vendor policy grants nlmsg_read and nlmsg_write, not the
+	 * per-message nlmsg permission this capability checks instead: keep
+	 * the checks that policy was written for, as older kernels do.
+	 */
+	return false;
 }
 
 static inline bool selinux_policycap_functionfs_seclabel(void)
