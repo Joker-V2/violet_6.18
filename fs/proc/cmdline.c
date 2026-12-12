@@ -16,17 +16,22 @@ static int cmdline_proc_show(struct seq_file *m, void *v)
 static int __init proc_cmdline_init(void)
 {
 	struct proc_dir_entry *pde;
-	char *skip;
+	char *flag;
 
 	/*
 	 * violet's bootloader still appends skip_initramfs. The ramdisk boots
 	 * regardless, but Magisk reads it here as legacy system-as-root and
 	 * mounts the system partition itself, which now holds retrofit
 	 * dynamic partitions instead of a filesystem.
+	 *
+	 * The flag is matched in two pieces: AnyKernel3 rewrites every whole
+	 * skip_initramfs in a kernel it flashes over Magisk, which would turn
+	 * the search string itself into want_initramfs.
 	 */
-	skip = strstr(saved_command_line, "skip_initramfs");
-	if (skip)
-		memcpy(skip, "want", 4);
+	flag = strstr(saved_command_line, "_initramfs");
+	if (flag && flag - saved_command_line >= 4 &&
+	    !memcmp(flag - 4, "skip", 4))
+		memcpy(flag - 4, "want", 4);
 
 	pde = proc_create_single("cmdline", 0, NULL, cmdline_proc_show);
 	pde_make_permanent(pde);
