@@ -101,7 +101,6 @@
 			interrupt-names = "ipa-smp2p-in";
 		};
 
-		/* The context banks are in bypass, as on msm-4.19 */
 		ipa_smmu_ap: ipa_smmu_ap {
 			compatible = "qcom,ipa-smmu-ap-cb";
 			iommus = <&apps_smmu 0x1520 0x0>;
