@@ -3,6 +3,7 @@
 #include <linux/init.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
+#include <linux/string.h>
 #include "internal.h"
 
 static int cmdline_proc_show(struct seq_file *m, void *v)
@@ -15,6 +16,17 @@ static int cmdline_proc_show(struct seq_file *m, void *v)
 static int __init proc_cmdline_init(void)
 {
 	struct proc_dir_entry *pde;
+	char *skip;
+
+	/*
+	 * violet's bootloader still appends skip_initramfs. The ramdisk boots
+	 * regardless, but Magisk reads it here as legacy system-as-root and
+	 * mounts the system partition itself, which now holds retrofit
+	 * dynamic partitions instead of a filesystem.
+	 */
+	skip = strstr(saved_command_line, "skip_initramfs");
+	if (skip)
+		memcpy(skip, "want", 4);
 
 	pde = proc_create_single("cmdline", 0, NULL, cmdline_proc_show);
 	pde_make_permanent(pde);
