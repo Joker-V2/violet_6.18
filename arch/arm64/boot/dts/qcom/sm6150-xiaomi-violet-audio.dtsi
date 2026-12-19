@@ -886,6 +886,10 @@
 		};
 	};
 
+	/*
+	 * violet sends no audio over AUXPCM (qcom,auxpcm-audio-intf = <0>),
+	 * and msm-dai-q6 now wants separate RX and TX nodes for it.
+	 */
 	dai_pri_auxpcm: qcom,msm-pri-auxpcm {
 		compatible = "qcom,msm-auxpcm-dev";
 		qcom,msm-cpudai-auxpcm-mode = <0>, <0>;
@@ -898,6 +902,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "primary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	dai_sec_auxpcm: qcom,msm-sec-auxpcm {
@@ -912,6 +917,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "secondary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	dai_tert_auxpcm: qcom,msm-tert-auxpcm {
@@ -926,6 +932,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "tertiary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	dai_quat_auxpcm: qcom,msm-quat-auxpcm {
@@ -940,6 +947,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "quaternary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	dai_quin_auxpcm: qcom,msm-quin-auxpcm {
@@ -954,6 +962,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "quinary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	dai_sen_auxpcm: qcom,msm-sen-auxpcm {
@@ -968,6 +977,7 @@
 		qcom,msm-cpudai-auxpcm-pcm-clk-rate = <2048000>, <2048000>;
 		qcom,msm-auxpcm-interface = "senary";
 		qcom,msm-cpudai-afe-clk-ver = <2>;
+		status = "disabled";
 	};
 
 	tdm_pri_rx: qcom,msm-dai-tdm-pri-rx {
