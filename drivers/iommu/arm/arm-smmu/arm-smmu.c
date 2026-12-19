@@ -916,6 +916,22 @@ static void arm_smmu_destroy_domain_context(struct arm_smmu_domain *smmu_domain)
 	arm_smmu_rpm_put(smmu);
 }
 
+static bool arm_smmu_dev_has_direct_regions(struct device *dev)
+{
+	struct iommu_resv_region *region;
+	bool direct = false;
+	LIST_HEAD(regions);
+
+	iommu_get_resv_regions(dev, &regions);
+	list_for_each_entry(region, &regions, list)
+		if (region->type == IOMMU_RESV_DIRECT ||
+		    region->type == IOMMU_RESV_DIRECT_RELAXABLE)
+			direct = true;
+	iommu_put_resv_regions(dev, &regions);
+
+	return direct;
+}
+
 static struct iommu_domain *arm_smmu_domain_alloc_paging(struct device *dev)
 {
 	struct arm_smmu_domain *smmu_domain;
@@ -934,6 +950,18 @@ static struct iommu_domain *arm_smmu_domain_alloc_paging(struct device *dev)
 	mutex_init(&smmu_domain->init_mutex);
 	spin_lock_init(&smmu_domain->cb_lock);
 	smmu_domain->domain.pgsize_bitmap = smmu->pgsize_bitmap;
+
+	/*
+	 * Firmware-requested direct mappings have to be in place before the
+	 * device is attached, or a device that firmware left running from
+	 * them (a display scanning out its boot splash) faults until they
+	 * are. Finalise such domains now so they can take mappings, and
+	 * leave any failure to attach to report.
+	 */
+	if (arm_smmu_dev_has_direct_regions(dev) && !arm_smmu_rpm_get(smmu)) {
+		arm_smmu_init_domain_context(smmu_domain, smmu, dev);
+		arm_smmu_rpm_put(smmu);
+	}
 
 	return &smmu_domain->domain;
 }
