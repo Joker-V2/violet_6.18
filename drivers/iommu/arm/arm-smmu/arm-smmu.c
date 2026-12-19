@@ -345,6 +345,17 @@ static void arm_smmu_tlb_add_page_s1(struct iommu_iotlb_gather *gather,
 				     unsigned long iova, size_t granule,
 				     void *cookie)
 {
+	struct arm_smmu_domain *smmu_domain = cookie;
+
+	/*
+	 * One TLBIVAL per page makes unmapping a large buffer slow; where
+	 * TLBIASID is preferred, invalidate the whole ASID once at sync.
+	 */
+	if (gather && smmu_domain->cfg.flush_walk_prefer_tlbiasid) {
+		iommu_iotlb_gather_add_range(gather, iova, granule);
+		return;
+	}
+
 	arm_smmu_tlb_inv_range_s1(iova, granule, granule, cookie,
 				  ARM_SMMU_CB_S1_TLBIVAL);
 }
@@ -1349,8 +1360,11 @@ static void arm_smmu_iotlb_sync(struct iommu_domain *domain,
 		return;
 
 	arm_smmu_rpm_get(smmu);
-	if (smmu->version == ARM_SMMU_V2 ||
-	    smmu_domain->stage == ARM_SMMU_DOMAIN_S1)
+	if (smmu_domain->stage == ARM_SMMU_DOMAIN_S1 &&
+	    smmu_domain->cfg.flush_walk_prefer_tlbiasid && gather->end)
+		arm_smmu_tlb_inv_context_s1(smmu_domain);
+	else if (smmu->version == ARM_SMMU_V2 ||
+		 smmu_domain->stage == ARM_SMMU_DOMAIN_S1)
 		arm_smmu_tlb_sync_context(smmu_domain);
 	else
 		arm_smmu_tlb_sync_global(smmu);
