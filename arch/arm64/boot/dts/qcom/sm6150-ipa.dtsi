@@ -64,6 +64,8 @@
 		/* ap, wlan and uc, no 11ad: the GSI firmware loads once all probe */
 		qcom,max_num_smmu_cb = <3>;
 		qcom,ipa-endp-delay-wa;
+		/* No SCM call asks TZ about secure dumps here, so they're off */
+		qcom,secure-debug-check-action = <2>;
 
 		/* IPA core clock, the IP0 BCM */
 		clocks = <&rpmhcc RPMH_IPA_CLK>;
