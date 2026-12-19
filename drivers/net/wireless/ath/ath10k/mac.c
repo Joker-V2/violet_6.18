@@ -3443,12 +3443,17 @@ static int ath10k_update_channel_list(struct ath10k *ar)
 	struct ieee80211_channel *channel;
 	struct wmi_scan_chan_list_arg arg = {};
 	struct wmi_channel_arg *ch;
+	struct ath10k_vif *arvif;
+	bool ap_5ghz = false;
 	bool passive;
 	int len;
 	int ret;
 	int i;
 
 	lockdep_assert_held(&ar->conf_mutex);
+
+	list_for_each_entry(arvif, &ar->arvifs, list)
+		ap_5ghz |= arvif->ap_5ghz;
 
 	bands = hw->wiphy->bands;
 	for (band = 0; band < NUM_NL80211_BANDS; band++) {
@@ -3500,9 +3505,12 @@ static int ath10k_update_channel_list(struct ath10k *ar)
 			/*
 			 * WCN3990 firmware does not tune to 5 GHz non-DFS
 			 * channels on active scans, so it finds nothing
-			 * there; passive scans work.
+			 * there; passive scans work. It won't beacon on a
+			 * passive channel though, so keep real flags while
+			 * an AP runs on 5 GHz.
 			 */
-			if (QCA_REV_WCN3990(ar) && band == NL80211_BAND_5GHZ)
+			if (QCA_REV_WCN3990(ar) && band == NL80211_BAND_5GHZ &&
+			    !ap_5ghz)
 				ch->passive = true;
 
 			/* the firmware is ignoring the "radar" flag of the
@@ -3598,6 +3606,22 @@ static void ath10k_regd_update(struct ath10k *ar)
 					    wmi_dfs_reg);
 	if (ret)
 		ath10k_warn(ar, "failed to set pdev regdomain: %d\n", ret);
+}
+
+static void ath10k_mac_wcn3990_ap_5ghz(struct ath10k_vif *arvif, bool on)
+{
+	struct ath10k *ar = arvif->ar;
+	int ret;
+
+	if (!QCA_REV_WCN3990(ar) || arvif->vdev_type != WMI_VDEV_TYPE_AP ||
+	    arvif->ap_5ghz == on)
+		return;
+
+	arvif->ap_5ghz = on;
+	ret = ath10k_update_channel_list(ar);
+	if (ret)
+		ath10k_warn(ar, "failed to update channel list for vdev %i: %d\n",
+			    arvif->vdev_id, ret);
 }
 
 static void ath10k_mac_update_channel_list(struct ath10k *ar,
@@ -8941,6 +8965,10 @@ ath10k_mac_update_vif_chan(struct ath10k *ar,
 			ath10k_warn(ar, "failed to update prb tmpl during csa: %d\n",
 				    ret);
 
+		ath10k_mac_wcn3990_ap_5ghz(arvif,
+					   vifs[i].new_ctx->def.chan->band ==
+					   NL80211_BAND_5GHZ);
+
 		ret = ath10k_vdev_restart(arvif, &vifs[i].new_ctx->def);
 		if (ret) {
 			ath10k_warn(ar, "failed to restart vdev %d: %d\n",
@@ -9123,6 +9151,9 @@ ath10k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
 		return -EBUSY;
 	}
 
+	ath10k_mac_wcn3990_ap_5ghz(arvif,
+				   ctx->def.chan->band == NL80211_BAND_5GHZ);
+
 	ret = ath10k_vdev_start(arvif, &ctx->def);
 	if (ret) {
 		ath10k_warn(ar, "failed to start vdev %i addr %pM on freq %d: %d\n",
@@ -9178,6 +9209,7 @@ err_stop:
 	ath10k_mac_vif_setup_ps(arvif);
 
 err:
+	ath10k_mac_wcn3990_ap_5ghz(arvif, false);
 	mutex_unlock(&ar->conf_mutex);
 	return ret;
 }
@@ -9217,6 +9249,7 @@ ath10k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
 			    arvif->vdev_id, ret);
 
 	arvif->is_started = false;
+	ath10k_mac_wcn3990_ap_5ghz(arvif, false);
 
 	mutex_unlock(&ar->conf_mutex);
 }

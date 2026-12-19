@@ -592,6 +592,8 @@ struct ath10k_vif {
 
 	bool is_started;
 	bool is_up;
+	/* WCN3990 AP on 5 GHz, see ath10k_update_channel_list() */
+	bool ap_5ghz;
 	bool spectral_enabled;
 	bool ps;
 	u32 aid;
