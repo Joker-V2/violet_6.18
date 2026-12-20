@@ -4675,6 +4675,18 @@ void ath10k_wmi_event_wow_wakeup_host(struct ath10k *ar, struct sk_buff *skb)
 
 	ath10k_dbg(ar, ATH10K_DBG_WMI, "wow wakeup host reason %s\n",
 		   wow_reason(ev.wake_reason));
+
+	/* Give connection changes time to be handled, as qcacld does */
+	switch (ev.wake_reason) {
+	case WOW_REASON_AUTH_REQ_RECV:
+	case WOW_REASON_ASSOC_REQ_RECV:
+	case WOW_REASON_DEAUTH_RECVD:
+	case WOW_REASON_DISASSOC_RECVD:
+		pm_wakeup_event(ar->dev, ATH10K_AP_WAKE_MS);
+		break;
+	default:
+		break;
+	}
 }
 
 void ath10k_wmi_event_dcs_interference(struct ath10k *ar, struct sk_buff *skb)

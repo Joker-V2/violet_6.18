@@ -1891,6 +1891,7 @@ static void ath10k_control_beaconing(struct ath10k_vif *arvif,
 	}
 
 	arvif->is_up = true;
+	pm_wakeup_event(ar->dev, ATH10K_AP_WAKE_MS);
 
 	ret = ath10k_mac_vif_fix_hidden_ssid(arvif);
 	if (ret) {
@@ -3355,6 +3356,10 @@ static int ath10k_station_assoc(struct ath10k *ar,
 			    sta->addr, arvif->vdev_id, ret);
 		return ret;
 	}
+
+	/* Let hostapd and DHCP finish before suspend */
+	if (arvif->vdev_type == WMI_VDEV_TYPE_AP)
+		pm_wakeup_event(ar->dev, ATH10K_AP_WAKE_MS);
 
 	/* Re-assoc is run only to update supported rates for given station. It
 	 * doesn't make much sense to reconfigure the peer completely.

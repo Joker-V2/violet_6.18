@@ -562,6 +562,8 @@ struct ath10k_sta {
 	int rtscts[ATH10K_TID_MAX];
 };
 
+/* Stay awake this long after AP and connection events, as qcacld does */
+#define ATH10K_AP_WAKE_MS		1000
 #define ATH10K_VDEV_SETUP_TIMEOUT_HZ	(5 * HZ)
 #define ATH10K_VDEV_DELETE_TIMEOUT_HZ	(5 * HZ)
 
