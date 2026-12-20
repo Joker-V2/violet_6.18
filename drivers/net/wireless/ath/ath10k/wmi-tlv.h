@@ -166,6 +166,7 @@ enum wmi_tlv_cmd_id {
 	WMI_TLV_P2P_SET_OPPPS_PARAM_CMDID,
 	WMI_TLV_AP_PS_PEER_PARAM_CMDID = WMI_TLV_CMD(WMI_TLV_GRP_AP_PS),
 	WMI_TLV_AP_PS_PEER_UAPSD_COEX_CMDID,
+	WMI_TLV_AP_PS_EGAP_PARAM_CMDID,
 	WMI_TLV_PEER_RATE_RETRY_SCHED_CMDID = WMI_TLV_CMD(WMI_TLV_GRP_RATECTL),
 	WMI_TLV_WLAN_PROFILE_TRIGGER_CMDID = WMI_TLV_CMD(WMI_TLV_GRP_PROFILE),
 	WMI_TLV_WLAN_PROFILE_SET_HIST_INTVL_CMDID,
@@ -335,6 +336,7 @@ enum wmi_tlv_event_id {
 	WMI_TLV_ROAM_SYNCH_EVENTID,
 	WMI_TLV_P2P_DISC_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_P2P),
 	WMI_TLV_P2P_NOA_EVENTID,
+	WMI_TLV_AP_PS_EGAP_INFO_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_AP_PS),
 	WMI_TLV_PDEV_RESUME_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_SUSPEND),
 	WMI_TLV_WOW_WAKEUP_HOST_EVENTID = WMI_TLV_EV(WMI_TLV_GRP_WOW),
 	WMI_TLV_D0_WOW_DISABLE_ACK_EVENTID,
@@ -1633,6 +1635,9 @@ wmi_tlv_svc_map_ext(const __le32 *in, unsigned long *out, size_t len)
 	SVCMAP(WMI_TLV_SERVICE_SUPPORT_EXTEND_ADDRESS,
 	       WMI_SERVICE_SUPPORT_EXTEND_ADDRESS,
 	       WMI_TLV_MAX_SERVICE);
+	SVCMAP(WMI_TLV_SERVICE_EGAP,
+	       WMI_SERVICE_EGAP,
+	       WMI_TLV_MAX_SERVICE);
 }
 
 #undef SVCMAP
@@ -2234,6 +2239,30 @@ struct wmi_tlv_wow_enable_cmd {
 	__le32 enable;
 	__le32 pause_iface_config;
 	__le32 flags;
+} __packed;
+
+struct wmi_tlv_ap_ps_egap_param_cmd {
+	__le32 enable;
+	__le32 inactivity_time;
+	__le32 wait_time;
+	__le32 flags;
+	__le32 reduced_txrx_chainmask;
+} __packed;
+
+enum wmi_tlv_ap_ps_egap_status {
+	WMI_TLV_AP_PS_EGAP_STATUS_IDLE = 1,
+	WMI_TLV_AP_PS_EGAP_STATUS_PWRSAVE_OFF = 2,
+	WMI_TLV_AP_PS_EGAP_STATUS_PWRSAVE_ON = 3,
+};
+
+struct wmi_tlv_ap_ps_egap_info_ev {
+	__le32 status;
+} __packed;
+
+struct wmi_tlv_ap_ps_egap_info_chainmask {
+	__le32 pdev_id;
+	__le32 tx_chainmask;
+	__le32 rx_chainmask;
 } __packed;
 
 struct wmi_tlv_wow_host_wakeup_ind {

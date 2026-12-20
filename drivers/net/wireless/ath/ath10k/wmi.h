@@ -206,6 +206,7 @@ enum wmi_service {
 	WMI_SERVICE_SUPPORT_EXTEND_ADDRESS,
 	WMI_SERVICE_PEER_TID_CONFIGS_SUPPORT,
 	WMI_SERVICE_EXT_PEER_TID_CONFIGS_SUPPORT,
+	WMI_SERVICE_EGAP,
 
 	/* Remember to add the new value to wmi_service_name()! */
 
@@ -508,6 +509,7 @@ static inline char *wmi_service_name(enum wmi_service service_id)
 	SVCSTR(WMI_SERVICE_SUPPORT_EXTEND_ADDRESS);
 	SVCSTR(WMI_SERVICE_PEER_TID_CONFIGS_SUPPORT);
 	SVCSTR(WMI_SERVICE_EXT_PEER_TID_CONFIGS_SUPPORT);
+	SVCSTR(WMI_SERVICE_EGAP);
 
 	case WMI_SERVICE_MAX:
 		return NULL;
@@ -928,6 +930,7 @@ struct wmi_cmd_map {
 	u32 p2p_go_set_probe_resp_ie;
 	u32 p2p_set_vendor_ie_data_cmdid;
 	u32 ap_ps_peer_param_cmdid;
+	u32 ap_ps_egap_param_cmdid;
 	u32 ap_ps_peer_uapsd_coex_cmdid;
 	u32 peer_rate_retry_sched_cmdid;
 	u32 wlan_profile_trigger_cmdid;
@@ -7400,6 +7403,22 @@ struct wmi_pdev_chan_info_req_cmd {
 	__le32 type;
 	__le32 reserved;
 } __packed;
+
+/* Enhanced green AP: firmware saves power on hotspot channel while
+ * stations stay quiet
+ */
+#define WMI_AP_PS_EGAP_F_ENABLE_PHYERR_DETECTION	BIT(0)
+#define WMI_AP_PS_EGAP_F_ENABLE_PWRSAVE_BY_PS_STATE	BIT(1)
+#define WMI_AP_PS_EGAP_F_ENABLE_PWRSAVE_BY_INACTIVITY	BIT(2)
+
+struct wmi_ap_ps_egap_arg {
+	bool enable;
+	/* ms all stations must go without traffic */
+	u32 inactivity_time;
+	/* ms all stations must go without traffic once in power save */
+	u32 wait_time;
+	u32 flags;
+};
 
 /* bb timing register configurations */
 struct wmi_bb_timing_cfg_arg {

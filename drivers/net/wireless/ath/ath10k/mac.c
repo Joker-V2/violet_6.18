@@ -5505,6 +5505,23 @@ fw_up:
 		}
 	}
 
+	/* Same enhanced green AP setup as stock driver on WCN3990 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC &&
+	    test_bit(WMI_SERVICE_EGAP, ar->wmi.svc_map)) {
+		struct wmi_ap_ps_egap_arg egap = {
+			.enable = true,
+			.inactivity_time = ATH10K_EGAP_INACTIVITY_MS,
+			.wait_time = ATH10K_EGAP_WAIT_MS,
+			.flags = WMI_AP_PS_EGAP_F_ENABLE_PHYERR_DETECTION |
+				 WMI_AP_PS_EGAP_F_ENABLE_PWRSAVE_BY_PS_STATE,
+		};
+
+		ret = ath10k_wmi_ap_ps_egap(ar, &egap);
+		if (ret)
+			ath10k_warn(ar, "failed to enable enhanced green ap: %d\n",
+				    ret);
+	}
+
 	ar->num_started_vdevs = 0;
 	ath10k_regd_update(ar);
 

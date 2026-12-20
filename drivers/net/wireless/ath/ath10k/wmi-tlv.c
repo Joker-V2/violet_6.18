@@ -636,6 +636,43 @@ static int ath10k_wmi_tlv_event_peer_delete_resp(struct ath10k *ar,
 /* TLV ops */
 /***********/
 
+static void ath10k_wmi_tlv_event_egap_info(struct ath10k *ar,
+					   struct sk_buff *skb)
+{
+	const struct wmi_tlv_ap_ps_egap_info_chainmask *chm = NULL;
+	const struct wmi_tlv_ap_ps_egap_info_ev *ev;
+	const struct wmi_tlv *item;
+	const void **tb;
+
+	tb = ath10k_wmi_tlv_parse_alloc(ar, skb->data, skb->len, GFP_ATOMIC);
+	if (IS_ERR(tb)) {
+		ath10k_warn(ar, "failed to parse egap info event: %ld\n",
+			    PTR_ERR(tb));
+		return;
+	}
+
+	ev = tb[WMI_TLV_TAG_STRUCT_AP_PS_EGAP_INFO_EVENT];
+	if (!ev) {
+		kfree(tb);
+		return;
+	}
+
+	item = tb[WMI_TLV_TAG_ARRAY_STRUCT];
+	if (item && ath10k_wmi_tlv_len(item) >= sizeof(*item) + sizeof(*chm) &&
+	    __le16_to_cpu(item->tag) ==
+	    WMI_TLV_TAG_STRUCT_AP_PS_EGAP_INFO_CHAINMASK_LIST &&
+	    __le16_to_cpu(item->len) >= sizeof(*chm))
+		chm = (const void *)item->value;
+
+	ath10k_dbg(ar, ATH10K_DBG_WMI,
+		   "wmi tlv egap status %u tx chainmask 0x%x rx chainmask 0x%x\n",
+		   __le32_to_cpu(ev->status),
+		   chm ? __le32_to_cpu(chm->tx_chainmask) : 0,
+		   chm ? __le32_to_cpu(chm->rx_chainmask) : 0);
+
+	kfree(tb);
+}
+
 static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 {
 	struct wmi_cmd_hdr *cmd_hdr;
@@ -696,6 +733,9 @@ static void ath10k_wmi_tlv_op_rx(struct ath10k *ar, struct sk_buff *skb)
 		break;
 	case WMI_TLV_PEER_STA_KICKOUT_EVENTID:
 		ath10k_wmi_event_peer_sta_kickout(ar, skb);
+		break;
+	case WMI_TLV_AP_PS_EGAP_INFO_EVENTID:
+		ath10k_wmi_tlv_event_egap_info(ar, skb);
 		break;
 	case WMI_TLV_HOST_SWBA_EVENTID:
 		ath10k_wmi_event_host_swba(ar, skb);
@@ -2835,6 +2875,34 @@ ath10k_wmi_tlv_op_gen_set_ap_ps(struct ath10k *ar, u32 vdev_id, const u8 *mac,
 }
 
 static struct sk_buff *
+ath10k_wmi_tlv_op_gen_ap_ps_egap(struct ath10k *ar,
+				 const struct wmi_ap_ps_egap_arg *arg)
+{
+	struct wmi_tlv_ap_ps_egap_param_cmd *cmd;
+	struct wmi_tlv *tlv;
+	struct sk_buff *skb;
+
+	skb = ath10k_wmi_alloc_skb(ar, sizeof(*tlv) + sizeof(*cmd));
+	if (!skb)
+		return ERR_PTR(-ENOMEM);
+
+	tlv = (void *)skb->data;
+	tlv->tag = __cpu_to_le16(WMI_TLV_TAG_STRUCT_AP_PS_EGAP_PARAM_CMD);
+	tlv->len = __cpu_to_le16(sizeof(*cmd));
+	cmd = (void *)tlv->value;
+	cmd->enable = __cpu_to_le32(arg->enable);
+	cmd->inactivity_time = __cpu_to_le32(arg->inactivity_time);
+	cmd->wait_time = __cpu_to_le32(arg->wait_time);
+	cmd->flags = __cpu_to_le32(arg->flags);
+
+	ath10k_dbg(ar, ATH10K_DBG_WMI,
+		   "wmi tlv ap ps egap enable %d inactivity %u wait %u flags 0x%x\n",
+		   arg->enable, arg->inactivity_time, arg->wait_time,
+		   arg->flags);
+	return skb;
+}
+
+static struct sk_buff *
 ath10k_wmi_tlv_op_gen_scan_chan_list(struct ath10k *ar,
 				     const struct wmi_scan_chan_list_arg *arg)
 {
@@ -4250,6 +4318,7 @@ static struct wmi_cmd_map wmi_tlv_cmd_map = {
 	.p2p_go_set_probe_resp_ie = WMI_TLV_P2P_GO_SET_PROBE_RESP_IE,
 	.p2p_set_vendor_ie_data_cmdid = WMI_TLV_P2P_SET_VENDOR_IE_DATA_CMDID,
 	.ap_ps_peer_param_cmdid = WMI_TLV_AP_PS_PEER_PARAM_CMDID,
+	.ap_ps_egap_param_cmdid = WMI_TLV_AP_PS_EGAP_PARAM_CMDID,
 	.ap_ps_peer_uapsd_coex_cmdid = WMI_TLV_AP_PS_PEER_UAPSD_COEX_CMDID,
 	.peer_rate_retry_sched_cmdid = WMI_TLV_PEER_RATE_RETRY_SCHED_CMDID,
 	.wlan_profile_trigger_cmdid = WMI_TLV_WLAN_PROFILE_TRIGGER_CMDID,
@@ -4576,6 +4645,7 @@ static const struct wmi_ops wmi_tlv_ops = {
 	.gen_peer_assoc = ath10k_wmi_tlv_op_gen_peer_assoc,
 	.gen_set_psmode = ath10k_wmi_tlv_op_gen_set_psmode,
 	.gen_set_sta_ps = ath10k_wmi_tlv_op_gen_set_sta_ps,
+	.gen_ap_ps_egap = ath10k_wmi_tlv_op_gen_ap_ps_egap,
 	.gen_set_ap_ps = ath10k_wmi_tlv_op_gen_set_ap_ps,
 	.gen_scan_chan_list = ath10k_wmi_tlv_op_gen_scan_chan_list,
 	.gen_scan_prob_req_oui = ath10k_wmi_tlv_op_gen_scan_prob_req_oui,

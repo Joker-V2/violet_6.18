@@ -564,6 +564,9 @@ struct ath10k_sta {
 
 /* Stay awake this long after AP and connection events, as qcacld does */
 #define ATH10K_AP_WAKE_MS		1000
+/* Enhanced green AP timings used by qcacld */
+#define ATH10K_EGAP_INACTIVITY_MS	2000
+#define ATH10K_EGAP_WAIT_MS		150
 #define ATH10K_VDEV_SETUP_TIMEOUT_HZ	(5 * HZ)
 #define ATH10K_VDEV_DELETE_TIMEOUT_HZ	(5 * HZ)
 

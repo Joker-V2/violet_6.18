@@ -111,6 +111,8 @@ struct wmi_ops {
 	struct sk_buff *(*gen_set_sta_ps)(struct ath10k *ar, u32 vdev_id,
 					  enum wmi_sta_powersave_param param_id,
 					  u32 value);
+	struct sk_buff *(*gen_ap_ps_egap)(struct ath10k *ar,
+					  const struct wmi_ap_ps_egap_arg *arg);
 	struct sk_buff *(*gen_set_ap_ps)(struct ath10k *ar, u32 vdev_id,
 					 const u8 *mac,
 					 enum wmi_ap_ps_peer_param param_id,
@@ -973,6 +975,22 @@ ath10k_wmi_set_ap_ps_param(struct ath10k *ar, u32 vdev_id, const u8 *mac,
 
 	return ath10k_wmi_cmd_send(ar, skb,
 				   ar->wmi.cmd->ap_ps_peer_param_cmdid);
+}
+
+static inline int
+ath10k_wmi_ap_ps_egap(struct ath10k *ar, const struct wmi_ap_ps_egap_arg *arg)
+{
+	struct sk_buff *skb;
+
+	if (!ar->wmi.ops->gen_ap_ps_egap)
+		return -EOPNOTSUPP;
+
+	skb = ar->wmi.ops->gen_ap_ps_egap(ar, arg);
+	if (IS_ERR(skb))
+		return PTR_ERR(skb);
+
+	return ath10k_wmi_cmd_send(ar, skb,
+				   ar->wmi.cmd->ap_ps_egap_param_cmdid);
 }
 
 static inline int
