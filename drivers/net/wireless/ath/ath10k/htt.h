@@ -1888,6 +1888,12 @@ struct ath10k_htt {
 	 */
 	struct sk_buff_head rx_msdus_q;
 	struct sk_buff_head rx_in_ord_compl_q;
+	/* Head of an A-MSDU split across in-order indications, see
+	 * ath10k_htt_rx_in_ord_ind()
+	 */
+	struct sk_buff_head rx_amsdu_head;
+	u16 rx_amsdu_head_peer;
+	u8 rx_amsdu_head_tid;
 	struct sk_buff_head tx_fetch_ind_q;
 
 	/* rx_status template */

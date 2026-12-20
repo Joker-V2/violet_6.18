@@ -295,6 +295,7 @@ void ath10k_htt_rx_free(struct ath10k_htt *htt)
 
 	skb_queue_purge(&htt->rx_msdus_q);
 	skb_queue_purge(&htt->rx_in_ord_compl_q);
+	skb_queue_purge(&htt->rx_amsdu_head);
 	skb_queue_purge(&htt->tx_fetch_ind_q);
 
 	spin_lock_bh(&htt->rx_ring.lock);
@@ -843,6 +844,7 @@ int ath10k_htt_rx_alloc(struct ath10k_htt *htt)
 
 	skb_queue_head_init(&htt->rx_msdus_q);
 	skb_queue_head_init(&htt->rx_in_ord_compl_q);
+	skb_queue_head_init(&htt->rx_amsdu_head);
 	skb_queue_head_init(&htt->tx_fetch_ind_q);
 	atomic_set(&htt->num_mpdus_ready, 0);
 
@@ -3257,6 +3259,18 @@ static void ath10k_htt_rx_h_rx_offload(struct ath10k *ar,
 	}
 }
 
+static bool ath10k_htt_rx_first_msdu(struct ath10k_hw_params *hw,
+				     struct sk_buff *msdu)
+{
+	struct htt_rx_desc *rxd;
+
+	rxd = HTT_RX_BUF_TO_RX_DESC(hw, (void *)msdu->data -
+				    hw->rx_desc_ops->rx_desc_size);
+
+	return ath10k_htt_rx_desc_get_msdu_end(hw, rxd)->info0 &
+	       __cpu_to_le32(RX_MSDU_END_INFO0_FIRST_MSDU);
+}
+
 static int ath10k_htt_rx_in_ord_ind(struct ath10k *ar, struct sk_buff *skb)
 {
 	struct ath10k_htt *htt = &ar->htt;
@@ -3321,11 +3335,33 @@ static int ath10k_htt_rx_in_ord_ind(struct ath10k *ar, struct sk_buff *skb)
 	if (offload)
 		ath10k_htt_rx_h_rx_offload(ar, &list);
 
+	/* Around WoW wakeups WCN3990 firmware can split an A-MSDU across
+	 * in-order indications. Rejoin a head kept from the last one with
+	 * its rest, or drop it if the rest is not what follows.
+	 */
+	if (!skb_queue_empty(&htt->rx_amsdu_head)) {
+		struct sk_buff *first = skb_peek(&list);
+
+		if (first && htt->rx_amsdu_head_peer == peer_id &&
+		    htt->rx_amsdu_head_tid == tid &&
+		    !ath10k_htt_rx_first_msdu(&ar->hw_params, first))
+			skb_queue_splice_init(&htt->rx_amsdu_head, &list);
+		else
+			__skb_queue_purge(&htt->rx_amsdu_head);
+	}
+
 	while (!skb_queue_empty(&list)) {
 		__skb_queue_head_init(&amsdu);
 		ret = ath10k_htt_rx_extract_amsdu(&ar->hw_params, &list, &amsdu);
 		switch (ret) {
 		case 0:
+			/* Rest of a split A-MSDU whose head is gone */
+			if (!ath10k_htt_rx_first_msdu(&ar->hw_params,
+						      skb_peek(&amsdu))) {
+				__skb_queue_purge(&amsdu);
+				break;
+			}
+
 			/* Note: The in-order indication may report interleaved
 			 * frames from different PPDUs meaning reported rx rate
 			 * to mac80211 isn't accurate/reliable. It's still
@@ -3339,7 +3375,11 @@ static int ath10k_htt_rx_in_ord_ind(struct ath10k *ar, struct sk_buff *skb)
 			ath10k_htt_rx_h_enqueue(ar, &amsdu, status);
 			break;
 		case -EAGAIN:
-			fallthrough;
+			/* Head of a split A-MSDU, its rest comes next */
+			skb_queue_splice_init(&list, &htt->rx_amsdu_head);
+			htt->rx_amsdu_head_peer = peer_id;
+			htt->rx_amsdu_head_tid = tid;
+			return 0;
 		default:
 			/* Should not happen. */
 			ath10k_warn(ar, "failed to extract amsdu: %d\n", ret);
