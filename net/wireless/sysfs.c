@@ -91,9 +91,37 @@ static void cfg80211_leave_all(struct cfg80211_registered_device *rdev)
 		cfg80211_leave(rdev, wdev, -1);
 }
 
+/*
+ * Without WoWLAN set up by userspace, as with an Android hotspot alone,
+ * an AP would be stopped on every suspend. If the driver has WoWLAN, let
+ * it keep beaconing through suspend, waking on its own AP events. Ask
+ * for any trigger, so mac80211 also keeps aggregation sessions with
+ * stations up instead of tearing them down on every suspend.
+ */
+static bool cfg80211_wowlan_keeps_ap(struct cfg80211_registered_device *rdev)
+{
+	struct wireless_dev *wdev;
+
+	lockdep_assert_wiphy(&rdev->wiphy);
+
+	if (!rdev->wiphy.wowlan)
+		return false;
+
+	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
+		if ((wdev->iftype == NL80211_IFTYPE_AP ||
+		     wdev->iftype == NL80211_IFTYPE_P2P_GO) &&
+		    cfg80211_beaconing_iface_active(wdev))
+			return true;
+	}
+
+	return false;
+}
+
 static int wiphy_suspend(struct device *dev)
 {
+	static struct cfg80211_wowlan ap_wowlan = { .any = true };
 	struct cfg80211_registered_device *rdev = dev_to_rdev(dev);
+	struct cfg80211_wowlan *wowlan;
 	int ret = 0;
 
 	rdev->suspend_at = ktime_get_boottime_seconds();
@@ -102,12 +130,15 @@ static int wiphy_suspend(struct device *dev)
 	if (!rdev->wiphy.registered)
 		goto out_unlock_rtnl;
 
-	if (rdev->wiphy.wowlan_config) {
-		scoped_guard(wiphy, &rdev->wiphy) {
+	scoped_guard(wiphy, &rdev->wiphy) {
+		wowlan = rdev->wiphy.wowlan_config;
+		if (!wowlan && cfg80211_wowlan_keeps_ap(rdev))
+			wowlan = &ap_wowlan;
+
+		if (wowlan) {
 			cfg80211_process_wiphy_works(rdev, NULL);
 			if (rdev->ops->suspend)
-				ret = rdev_suspend(rdev,
-						   rdev->wiphy.wowlan_config);
+				ret = rdev_suspend(rdev, wowlan);
 			if (ret <= 0)
 				goto out_unlock_rtnl;
 		}
