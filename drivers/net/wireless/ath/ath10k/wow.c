@@ -636,7 +636,14 @@ int ath10k_wow_init(struct ath10k *ar)
 	ar->wow.wowlan_support.n_patterns = ar->wow.max_num_patterns;
 	ar->hw->wiphy->wowlan = &ar->wow.wowlan_support;
 
-	device_set_wakeup_capable(ar->dev, true);
+	/*
+	 * Nothing else enables wakeup for WCN3990, and an AP only stays up
+	 * through suspend with WoWLAN, so let it wake the system by default.
+	 */
+	if (ar->hif.bus == ATH10K_BUS_SNOC)
+		device_init_wakeup(ar->dev, true);
+	else
+		device_set_wakeup_capable(ar->dev, true);
 
 	return 0;
 }
