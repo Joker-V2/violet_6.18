@@ -263,6 +263,97 @@ static int ath10k_wmi_pno_check(struct ath10k *ar, u32 vdev_id,
 	return ret;
 }
 
+/* Returns 1 if the pattern is too long and was skipped */
+static int ath10k_vif_wow_add_pattern(struct ath10k_vif *arvif,
+				      const struct cfg80211_pkt_pattern *pattern,
+				      int pattern_id)
+{
+	u8 bitmask[WOW_MAX_PATTERN_SIZE] = {};
+	u8 ath_pattern[WOW_MAX_PATTERN_SIZE] = {};
+	u8 ath_bitmask[WOW_MAX_PATTERN_SIZE] = {};
+	struct cfg80211_pkt_pattern new_pattern = {};
+	struct cfg80211_pkt_pattern old_pattern = *pattern;
+	struct ath10k *ar = arvif->ar;
+	int ret, j;
+
+	new_pattern.pattern = ath_pattern;
+	new_pattern.mask = ath_bitmask;
+	if (pattern->pattern_len > WOW_MAX_PATTERN_SIZE)
+		return 1;
+	/* convert bytemask to bitmask */
+	for (j = 0; j < pattern->pattern_len; j++)
+		if (pattern->mask[j / 8] & BIT(j % 8))
+			bitmask[j] = 0xff;
+	old_pattern.mask = bitmask;
+
+	if (ar->wmi.rx_decap_mode == ATH10K_HW_TXRX_NATIVE_WIFI) {
+		if (pattern->pkt_offset < ETH_HLEN) {
+			ath10k_wow_convert_8023_to_80211(&new_pattern,
+							 &old_pattern);
+		} else {
+			new_pattern = old_pattern;
+			new_pattern.pkt_offset += WOW_HDR_LEN - ETH_HLEN;
+		}
+	}
+
+	if (WARN_ON(new_pattern.pattern_len > WOW_MAX_PATTERN_SIZE))
+		return -EINVAL;
+
+	ret = ath10k_wmi_wow_add_pattern(ar, arvif->vdev_id, pattern_id,
+					 new_pattern.pattern,
+					 new_pattern.mask,
+					 new_pattern.pattern_len,
+					 new_pattern.pkt_offset);
+	if (ret)
+		ath10k_warn(ar, "failed to add pattern %i to vdev %i: %d\n",
+			    pattern_id, arvif->vdev_id, ret);
+
+	return ret;
+}
+
+/*
+ * Without patterns an AP drops station data while the system sleeps, so
+ * stations lose DNS, keepalives and DHCP and give up on it. Wake on
+ * frames to our address and on ARP, as qcacld does in SAP mode, and on
+ * DHCP to the server so a station can rejoin while asleep.
+ */
+static int ath10k_vif_wow_add_ap_patterns(struct ath10k_vif *arvif,
+					  int *pattern_id)
+{
+	/* Ethertype at 12; IPv4, UDP at 23 and port 67 at 36 for DHCP */
+	static const u8 arp[] = { 0x08, 0x06 };
+	static const u8 dhcp[26] = {
+		[0] = 0x08, [1] = 0x00, [11] = IPPROTO_UDP,
+		[24] = 0x00, [25] = 67,
+	};
+	static const u8 mask_2[] = { 0x03 };
+	static const u8 mask_6[] = { 0x3f };
+	static const u8 dhcp_mask[] = { 0x03, 0x08, 0x00, 0x03 };
+	u8 addr[ETH_HLEN] = {};
+	const struct cfg80211_pkt_pattern patterns[] = {
+		{ .pattern = addr, .mask = mask_6,
+		  .pattern_len = ETH_ALEN, .pkt_offset = 0 },
+		{ .pattern = arp, .mask = mask_2,
+		  .pattern_len = sizeof(arp), .pkt_offset = 12 },
+		{ .pattern = dhcp, .mask = dhcp_mask,
+		  .pattern_len = sizeof(dhcp), .pkt_offset = 12 },
+	};
+	int ret, i;
+
+	ether_addr_copy(addr, arvif->vif->addr);
+
+	for (i = 0; i < ARRAY_SIZE(patterns); i++) {
+		ret = ath10k_vif_wow_add_pattern(arvif, &patterns[i],
+						 *pattern_id);
+		if (ret)
+			return ret < 0 ? ret : -EINVAL;
+
+		(*pattern_id)++;
+	}
+
+	return 0;
+}
+
 static int ath10k_vif_wow_set_wakeups(struct ath10k_vif *arvif,
 				      struct cfg80211_wowlan *wowlan)
 {
@@ -285,6 +376,7 @@ static int ath10k_vif_wow_set_wakeups(struct ath10k_vif *arvif,
 		__set_bit(WOW_ASSOC_REQ_EVENT, &wow_mask);
 		__set_bit(WOW_HTT_EVENT, &wow_mask);
 		__set_bit(WOW_RA_MATCH_EVENT, &wow_mask);
+		__set_bit(WOW_CLIENT_KICKOUT_EVENT, &wow_mask);
 		break;
 	case WMI_VDEV_TYPE_STA:
 		if (wowlan->disconnect) {
@@ -321,49 +413,21 @@ static int ath10k_vif_wow_set_wakeups(struct ath10k_vif *arvif,
 		break;
 	}
 
-	for (i = 0; i < wowlan->n_patterns; i++) {
-		u8 bitmask[WOW_MAX_PATTERN_SIZE] = {};
-		u8 ath_pattern[WOW_MAX_PATTERN_SIZE] = {};
-		u8 ath_bitmask[WOW_MAX_PATTERN_SIZE] = {};
-		struct cfg80211_pkt_pattern new_pattern = {};
-		struct cfg80211_pkt_pattern old_pattern = patterns[i];
-		int j;
-
-		new_pattern.pattern = ath_pattern;
-		new_pattern.mask = ath_bitmask;
-		if (patterns[i].pattern_len > WOW_MAX_PATTERN_SIZE)
-			continue;
-		/* convert bytemask to bitmask */
-		for (j = 0; j < patterns[i].pattern_len; j++)
-			if (patterns[i].mask[j / 8] & BIT(j % 8))
-				bitmask[j] = 0xff;
-		old_pattern.mask = bitmask;
-
-		if (ar->wmi.rx_decap_mode == ATH10K_HW_TXRX_NATIVE_WIFI) {
-			if (patterns[i].pkt_offset < ETH_HLEN) {
-				ath10k_wow_convert_8023_to_80211(&new_pattern,
-								 &old_pattern);
-			} else {
-				new_pattern = old_pattern;
-				new_pattern.pkt_offset += WOW_HDR_LEN - ETH_HLEN;
-			}
-		}
-
-		if (WARN_ON(new_pattern.pattern_len > WOW_MAX_PATTERN_SIZE))
-			return -EINVAL;
-
-		ret = ath10k_wmi_wow_add_pattern(ar, arvif->vdev_id,
-						 pattern_id,
-						 new_pattern.pattern,
-						 new_pattern.mask,
-						 new_pattern.pattern_len,
-						 new_pattern.pkt_offset);
-		if (ret) {
-			ath10k_warn(ar, "failed to add pattern %i to vdev %i: %d\n",
-				    pattern_id,
-				    arvif->vdev_id, ret);
+	if (arvif->vdev_type == WMI_VDEV_TYPE_AP) {
+		ret = ath10k_vif_wow_add_ap_patterns(arvif, &pattern_id);
+		if (ret)
 			return ret;
-		}
+
+		__set_bit(WOW_PATTERN_MATCH_EVENT, &wow_mask);
+	}
+
+	for (i = 0; i < wowlan->n_patterns; i++) {
+		ret = ath10k_vif_wow_add_pattern(arvif, &patterns[i],
+						 pattern_id);
+		if (ret > 0)
+			continue;
+		if (ret)
+			return ret;
 
 		pattern_id++;
 		__set_bit(WOW_PATTERN_MATCH_EVENT, &wow_mask);
