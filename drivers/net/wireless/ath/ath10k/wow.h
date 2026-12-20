@@ -9,6 +9,8 @@ struct ath10k_wow {
 	u32 max_num_patterns;
 	struct completion wakeup_completed;
 	struct wiphy_wowlan_support wowlan_support;
+	/* rx processing held during WoW, see ath10k_wow_hold_rx() */
+	bool rx_held;
 };
 
 #ifdef CONFIG_PM

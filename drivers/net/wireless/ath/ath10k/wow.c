@@ -559,6 +559,28 @@ static int ath10k_wow_wakeup(struct ath10k *ar)
 	return 0;
 }
 
+/*
+ * In WoW, WCN3990 firmware delivers frames that woke the system before
+ * it is told the host is awake. In-order rx indications handled at that
+ * point refer to buffers it isn't done with, so amsdu extraction fails
+ * and the device gets restarted. qcacld suspends its data path before
+ * WoW and resumes it after the wakeup handshake; hold rx the same way.
+ */
+static void ath10k_wow_hold_rx(struct ath10k *ar, bool hold)
+{
+	if (ar->hif.bus != ATH10K_BUS_SNOC)
+		return;
+
+	WRITE_ONCE(ar->wow.rx_held, hold);
+	if (hold)
+		return;
+
+	/* Handle what was held back */
+	local_bh_disable();
+	napi_schedule(&ar->napi);
+	local_bh_enable();
+}
+
 int ath10k_wow_op_suspend(struct ieee80211_hw *hw,
 			  struct cfg80211_wowlan *wowlan)
 {
@@ -589,6 +611,8 @@ int ath10k_wow_op_suspend(struct ieee80211_hw *hw,
 
 	ath10k_mac_wait_tx_complete(ar);
 
+	ath10k_wow_hold_rx(ar, true);
+
 	ret = ath10k_wow_enable(ar);
 	if (ret) {
 		ath10k_warn(ar, "failed to start wow: %d\n", ret);
@@ -607,6 +631,7 @@ wakeup:
 	ath10k_wow_wakeup(ar);
 
 cleanup:
+	ath10k_wow_hold_rx(ar, false);
 	ath10k_wow_cleanup(ar);
 
 exit:
@@ -654,6 +679,8 @@ int ath10k_wow_op_resume(struct ieee80211_hw *hw)
 		ath10k_warn(ar, "failed to cleanup nlo: %d\n", ret);
 
 exit:
+	ath10k_wow_hold_rx(ar, false);
+
 	if (ret) {
 		switch (ar->state) {
 		case ATH10K_STATE_ON:

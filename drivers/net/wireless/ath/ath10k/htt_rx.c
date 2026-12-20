@@ -4368,6 +4368,10 @@ int ath10k_htt_txrx_compl_task(struct ath10k *ar, int budget)
 	int quota = 0, done, ret;
 	bool resched_napi = false;
 
+	/* Held while firmware is in WoW, see ath10k_wow_hold_rx() */
+	if (READ_ONCE(ar->wow.rx_held))
+		return 0;
+
 	__skb_queue_head_init(&tx_ind_q);
 
 	/* Process pending frames before dequeuing more data
